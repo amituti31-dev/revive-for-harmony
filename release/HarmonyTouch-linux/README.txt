@@ -37,6 +37,12 @@ On its first run the program makes a personal SSH key in the keys folder next to
 Touch in programming mode. Do not share that folder. If you move the program to another folder or computer,
 take keys with it, or the Touch remotes already set up will not know the new key.
 
+From a phone or another computer at home
+----------------------------------------
+In a terminal, in the folder: ./HarmonyTouch --lan
+The window shows the program's address on the home network and a 6-digit access code; open the address on the
+phone and type the code. The remote stays connected to this computer by its cable.
+
 When something does not work
 ----------------------------
 In a terminal, in the folder: ./HarmonyTouch --diagnose

@@ -21,5 +21,11 @@ do not unplug), then take the batteries out and put them back — only then does
 
 Before every save, a backup of the remote's settings goes into the backups folder next to the program.
 
+From a phone or another computer at home
+----------------------------------------
+In a terminal, in the folder: ./HarmonyTouch --lan
+The window shows the program's address on the home network and a 6-digit access code; open the address on the
+phone and type the code. The remote stays connected to this Mac by its cable.
+
 Harmony and Logitech are trademarks of Logitech. This program is not made, endorsed or supported by Logitech.
 Third-party components and their licences: the licenses folder, and "About" in the program.

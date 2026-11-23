@@ -38,6 +38,10 @@ terminal window opens — keep it open — and the browser opens `http://127.0.0
 readme has the details for each system. When something does not work, `HarmonyTouch --diagnose` prints what the
 computer sees of the remote without changing anything; `HarmonyTouch --version` prints the version.
 
+**From a phone or another computer at home:** start it with `HarmonyTouch --lan`. The window then shows the
+program's address on the home network and a 6-digit access code; a phone that opens the address is asked for the
+code once. The remote still has to be connected to this computer by its USB cable.
+
 ## Building from source
 
 Python 3.12 with [uv](https://docs.astral.sh/uv/), on the system you build for (PyInstaller does not
@@ -97,6 +101,9 @@ Logitech.
 מורידים את החבילה למערכת שלך, מחלצים, ומריצים את `HarmonyTouch` (ב-Windows `HarmonyTouch.exe`). נפתח חלון טרמינל —
 להשאיר אותו פתוח — והדפדפן נפתח על `http://127.0.0.1:8765`. בקובץ ההסבר שבחבילה יש את הפרטים לכל מערכת. כשמשהו לא
 עובד, `HarmonyTouch --diagnose` מדפיס מה המחשב רואה מהשלט בלי לשנות בו כלום; `HarmonyTouch --version` מדפיס את הגרסה.
+
+**מהטלפון או ממחשב אחר בבית:** מפעילים עם `HarmonyTouch --lan`. בחלון מופיעים הכתובת של התוכנה ברשת הביתית וקוד
+גישה של 6 ספרות; טלפון שפותח את הכתובת מתבקש להקליד את הקוד פעם אחת. השלט עדיין צריך להיות מחובר בכבל למחשב הזה.
 
 ### רישיון
 

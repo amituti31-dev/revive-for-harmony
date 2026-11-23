@@ -91,6 +91,10 @@ def main():
                    f"'-NoProfile','-ExecutionPolicy','Bypass','-File','%~dp0drivers\\{script}'\"\r\n").encode()
             for n in names:
                 files[n] = (cmd, 0o644)
+        # גישה מהטלפון: התוכנה עם --lan (הכתובת וקוד הגישה מופיעים בחלון שלה)
+        lan = b'@echo off\r\nrem Opens the program to the home network: a phone opens the address shown and types the code.\r\n"%~dp0HarmonyTouch.exe" --lan\r\n'
+        for n in ("פתיחה לטלפון.cmd", "Open for phone.cmd"):
+            files[n] = (lan, 0o644)
 
     for name in files:
         if NEVER & set(pathlib.PurePosixPath(name).parts):

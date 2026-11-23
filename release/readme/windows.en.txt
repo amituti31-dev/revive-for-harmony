@@ -26,6 +26,11 @@ If the program says the Touch's network connection has no address (happens on an
 
 Before every save, a backup of the remote's settings goes into the backups folder next to the program.
 
+From a phone or another computer at home
+----------------------------------------
+Double-click "Open for phone.cmd". The window shows the program's address on the home network and a 6-digit access
+code; open the address on the phone and type the code. The remote stays connected to this computer by its cable.
+
 The SSH key
 -----------
 On its first run the program makes a personal SSH key in the keys folder next to it, which it uses to reach a

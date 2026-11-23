@@ -537,6 +537,20 @@ def api(method, path, body):
     raise KeyError(path)
 
 
+# גישה מהרשת הביתית (--lan): קוד גישה שמוצג בחלון של התוכנה, ועוגייה למי שהקליד אותו. בלי --lan השרת מקשיב רק ל-127.0.0.1.
+LAN = {"on": False, "pin": None, "tokens": set(), "fails": 0, "locked_until": 0.0, "hosts": set()}
+PIN_PAGE = """<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revive for Harmony</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#0f1218;color:#e8eaf0;display:grid;place-items:center;min-height:100vh;margin:0;padding:16px}
+form{box-sizing:border-box;background:#181c24;border:1px solid #2a3040;border-radius:14px;padding:24px;max-width:360px;width:100%}h1{font-size:20px;margin:0 0 8px}
+p{color:#9aa3b5;margin:0 0 16px;font-size:14px}input{font:inherit;font-size:28px;letter-spacing:.3em;text-align:center;width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid #2a3040;background:#0f1218;color:inherit}
+button{margin-top:14px;width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:10px;background:#3b6fe0;color:#fff}#err{color:#ff7b72;min-height:1.5em;margin-top:10px;font-size:14px}</style></head>
+<body><form id="f"><h1>Revive for Harmony</h1><p>הקלד את קוד הגישה שמופיע בחלון של התוכנה במחשב.<br>Type the access code shown in the program's window on the computer.</p>
+<input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><button>כניסה · Enter</button><div id="err"></div></form>
+<script>document.getElementById('f').addEventListener('submit',async(e)=>{e.preventDefault();
+const r=await fetch('/api/pin',{method:'POST',headers:{'X-Lang':'he','Content-Type':'application/json'},body:JSON.stringify({pin:document.getElementById('pin').value})});
+const d=await r.json();if(r.ok)location.reload();else document.getElementById('err').textContent=d.error;});</script></body></html>"""
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def handle(self):
         try:
@@ -555,9 +569,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _cookie_token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == "rfh":
+                return value
+        return None
+
     def _handle(self, method):
         set_lang(self.headers.get("X-Lang"))
         path = self.path.split("?")[0]
+        # שם המארח: רק הכתובות של התוכנה עצמה — מונע מאתר זר להתחפש לכתובת מקומית (DNS rebinding)
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if host not in {"127.0.0.1", "localhost", "::1"} | LAN["hosts"]:
+            return self._send(403, {"error": tr("כתובת לא מוכרת", "Unknown address")})
+        # בקשות API רק מהדף של התוכנה: הכותרת X-Lang, שאתר זר לא יכול להוסיף בלי אישור (CORS) שהשרת לא נותן
+        if path.startswith("/api/") and self.headers.get("X-Lang") is None:
+            return self._send(403, {"error": tr("בקשה שלא מהתוכנה", "A request not from the program")})
+        if LAN["on"] and not self._local() and self._cookie_token() not in LAN["tokens"]:
+            if path == "/api/pin" and method == "POST":
+                return self._pin()
+            if path.startswith("/api/"):
+                return self._send(401, {"error": tr("צריך קוד גישה", "An access code is needed")})
+            return self._send(200, PIN_PAGE.encode(), "text/html; charset=utf-8")
         if not path.startswith("/api/"):
             f = (UI / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
             if UI.resolve() not in f.parents or not f.is_file():
@@ -574,6 +611,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             traceback.print_exc()
             return self._send(500, {"error": tr(f"שגיאה פנימית: {e}", f"Internal error: {e}")})
+
+    def _pin(self):
+        now = time.time()
+        if now < LAN["locked_until"]:
+            return self._send(429, {"error": tr("יותר מדי ניסיונות. נסה שוב בעוד דקה.", "Too many tries. Try again in a minute.")})
+        length = int(self.headers.get("Content-Length") or 0)
+        given = str(json.loads(self.rfile.read(length) or b"{}").get("pin", "")).strip()
+        import hmac
+        if not hmac.compare_digest(given, LAN["pin"]):
+            LAN["fails"] += 1
+            if LAN["fails"] >= 5:
+                LAN.update(fails=0, locked_until=now + 60)
+            return self._send(403, {"error": tr("קוד שגוי", "Wrong code")})
+        import secrets
+        token = secrets.token_urlsafe(24)
+        LAN["tokens"].add(token)
+        LAN["fails"] = 0
+        body = json.dumps({"ok": True}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Set-Cookie", f"rfh={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_GET(self):
         self._handle("GET")
@@ -669,10 +730,28 @@ def diagnose():
     print(tr("Touch במצב תכנות (SSH ב-192.168.2.1):", "Touch in programming mode (SSH at 192.168.2.1):"), touch_link.ssh_reachable())
 
 
+def lan_addresses():
+    """הכתובות של המחשב ברשת המקומית (IPv4, בלי 127.x ובלי 192.168.2.2 — הכתובת של המחשב ברשת של ה-Touch)."""
+    import socket
+    found = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(info[4][0])
+    except OSError:
+        pass
+    try:  # הכתובת שהמחשב היה יוצא ממנה; connect ב-UDP לא שולח כלום
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 9))
+            found.add(sock.getsockname()[0])
+    except OSError:
+        pass
+    return sorted(ip for ip in found if not ip.startswith("127.") and ip != "192.168.2.2")
+
+
 def running_version(url):
     """הגרסה של התוכנה שכבר פתוחה על הפורט, או None (גרסה בלי מספר, או משהו אחר על הפורט)."""
     try:
-        with urllib.request.urlopen(url + "api/about", timeout=3) as r:
+        with urllib.request.urlopen(urllib.request.Request(url + "api/about", headers={"X-Lang": "en"}), timeout=3) as r:
             return json.loads(r.read().decode("utf-8")).get("version")
     except Exception:
         return None
@@ -690,8 +769,9 @@ def main():
     if ensure_key(key):
         protect_key(key)
     url = f"http://127.0.0.1:{PORT}/"
+    lan = "--lan" in sys.argv
     try:
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        srv = http.server.ThreadingHTTPServer(("0.0.0.0" if lan else "127.0.0.1", PORT), Handler)
     except OSError:
         other = running_version(url)
         if other != VERSION:
@@ -706,6 +786,17 @@ def main():
         webbrowser.open(url)
         return
     print(tr(f"Revive for Harmony {VERSION} פועלת: {url}  (Ctrl+C לסגירה)", f"Revive for Harmony {VERSION} is running: {url}  (Ctrl+C to close)"))
+    if lan:
+        import secrets
+        ips = lan_addresses()
+        import socket
+        name = socket.gethostname().lower()
+        LAN.update(on=True, pin=f"{secrets.randbelow(10**6):06d}", hosts=set(ips) | {name, f"{name}.local"})
+        print(tr("גישה מהרשת הביתית פתוחה. מהטלפון או ממחשב אחר באותה רשת:",
+                 "Access from the home network is open. From a phone or another computer on the same network:"))
+        for ip in ips:
+            print(f"    http://{ip}:{PORT}/")
+        print(tr(f"    קוד גישה: {LAN['pin']}", f"    Access code: {LAN['pin']}"))
     if "--no-browser" not in sys.argv:
         webbrowser.open(url)
     srv.serve_forever()
