@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revive for Harmony</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="7" r="1.6" fill="currentColor"/><rect x="9.5" y="11" width="5" height="6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+    <div>
+      <div class="brand-name" id="brand-name">Revive for Harmony</div>
+      <div class="brand-sub" data-en="Program Harmony remotes, no Logitech needed">תכנות שלטי Harmony, בלי Logitech</div>
+    </div>
+  </div>
+  <div id="status" class="pill"><span class="dot"></span><span id="status-text" data-en="Checking connection…">בודק חיבור…</span></div>
+  <div class="top-actions">
+    <button id="btn-program" class="btn primary" hidden data-en="Enter programming mode">כניסה למצב תכנות</button>
+    <button id="btn-load" class="btn primary" hidden data-en="Read settings from the remote">קרא הגדרות מהשלט</button>
+    <button id="btn-load-650" class="btn primary" hidden data-en="Read the 650's settings">קרא הגדרות מה-650</button>
+    <button id="btn-normal" class="btn ghost" hidden data-en="Back to normal mode">החזר למצב רגיל</button>
+    <button id="btn-lang" class="btn ghost" title="Language / שפה">English</button>
+    <button id="btn-about" class="btn ghost" title="אודות ורישיונות" data-en-title="About and licences" data-en="About">אודות</button>
+  </div>
+</header>
+
+<div class="layout">
+  <section id="intro" class="intro">
+    <div class="intro-card">
+      <div id="stuck-note" class="notice" hidden data-en="<b>A remote is connected, but Windows could not start it.</b> This happens to the 650 after its batteries were out.
+        The fix: double-click <b>&quot;Fix 650 connection&quot;</b> in the program's folder (Windows asks for permission), and if needed
+        unplug the remote and plug it in again.">
+        <b>שלט מחובר, אבל Windows לא הצליח להפעיל אותו.</b> זה קורה ל-650 אחרי הוצאת סוללות.
+        הפתרון: לחיצה כפולה על <b>"תיקון חיבור 650"</b> בתיקיית התוכנה (Windows יבקש אישור), ואם צריך —
+        לנתק ולחבר את השלט שוב.
+      </div>
+      <div id="noip-note" class="notice" hidden data-en="<b>The Touch is in programming mode, but its network connection has no address.</b> On Windows (happens when
+        you use another USB port): run <code>Fix Touch network.cmd</code> in the program's folder and allow it. On Linux: run
+        <code>sudo ./touch-network.sh</code> in the program's folder, or run <code>./install.sh</code> once and it will happen by itself from then on.">
+        <b>ה-Touch במצב תכנות, אבל לחיבור הרשת שלו אין כתובת.</b> ב-Windows (קורה כשמחברים לשקע USB
+        אחר): הפעל בתיקיית התוכנה את <code>תיקון רשת Touch.cmd</code> ואשר את ההרשאה. בלינוקס: הרץ בתיקיית התוכנה
+        <code>sudo ./touch-network.sh</code> — או הרץ שוב <code>./install.sh</code> פעם אחת, ומאז זה יקרה לבד.
+      </div>
+      <div id="mac-note" class="notice" hidden data-en="<b>A Harmony Touch is connected, but macOS cannot program it.</b> In programming mode the Touch
+        connects as a USB network adapter of a kind macOS has no driver for. Use the program on Windows or Linux for the Touch;
+        on a Mac it works with the Harmony 650.">
+        <b>מחובר Harmony Touch, אבל ב-macOS אי אפשר לתכנת אותו.</b> במצב תכנות ה-Touch מתחבר כמתאם רשת ב-USB מסוג
+        שאין לו דרייבר ב-macOS. ל-Touch השתמש בתוכנה ב-Windows או בלינוקס; ב-Mac היא עובדת עם ה-Harmony 650.
+      </div>
+      <div id="classic-note" class="notice" hidden data-en="<b>A Harmony 650 is connected.</b> Click &quot;Read the 650's settings&quot; to see and change its
+        devices, activities and buttons. Reading takes about a minute.">
+        <b>מחובר Harmony 650.</b> לחץ "קרא הגדרות מה-650" כדי לראות ולשנות את המכשירים, הפעילויות והכפתורים שלו.
+        הקריאה לוקחת כדקה.
+      </div>
+      <div id="prep" class="prep" hidden></div>
+      <h1 data-en="Welcome">ברוך הבא</h1>
+      <p class="muted" data-en="A few short steps and you can start programming your remote.">כמה צעדים קצרים ואפשר להתחיל לתכנת את השלט.</p>
+      <ol class="steps" id="steps">
+        <li data-step="connect"><span class="num">1</span><div><b data-en="Connect the remote">חבר את השלט</b><span data-en="A USB cable to the remote itself, not to its cradle.">כבל USB לשלט עצמו, לא לעריסה.</span></div></li>
+        <li data-step="program"><span class="num">2</span><div><b data-en="Programming mode (Touch)">מצב תכנות (Touch)</b><span data-en="The remote restarts, about 15 seconds. A 650 skips this step.">השלט מאתחל, כ-15 שניות. ב-650 מדלגים על הצעד הזה.</span></div></li>
+        <li data-step="load"><span class="num">3</span><div><b data-en="Read the settings">קריאת ההגדרות</b><span data-en="Activities, devices and buttons load here.">הפעילויות, המכשירים והכפתורים נטענים לכאן.</span></div></li>
+        <li data-step="edit"><span class="num">4</span><div><b data-en="Edit and save">עריכה ושמירה</b><span data-en="Then the remote loads the changes: the Touch when it goes back to normal mode, the 650 after its batteries come out and back in.">ואז השלט טוען את השינויים: ה-Touch כשהוא חוזר למצב רגיל, ה-650 אחרי הוצאה והחזרה של הסוללות.</span></div></li>
+      </ol>
+      <p class="muted small" id="reprep-line"><button class="link-btn" id="reprep" hidden
+        data-en="Was this Touch factory-reset, or does it not reach programming mode? Prepare it again">ה-Touch אופס, או שהוא לא נכנס למצב תכנות? הכן אותו מחדש</button></p>
+      <p class="muted small" data-en="Before every save, a backup of the remote's settings is kept on this computer.">לפני כל שמירה נשמר במחשב גיבוי של ההגדרות שבשלט.</p>
+    </div>
+  </section>
+
+  <aside id="sidebar" class="sidebar" hidden></aside>
+  <main id="panel" class="panel" hidden></main>
+</div>
+
+<footer id="changes-bar" class="changes-bar" hidden>
+  <div class="changes-info">
+    <span class="badge" id="changes-count">0</span>
+    <div>
+      <b data-en="Unsaved changes">שינויים שלא נשמרו</b>
+      <ul id="changes"></ul>
+    </div>
+  </div>
+  <div class="changes-actions">
+    <button id="btn-discard" class="btn ghost" data-en="Discard changes">בטל שינויים</button>
+    <button id="btn-save" class="btn primary" data-en="Save to the remote">שמור לשלט</button>
+  </div>
+</footer>
+
+<dialog id="lib-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-en="Add a device">הוספת מכשיר</h2>
+      <p class="muted small" data-en="A new device from Logitech's catalogue, or one from your other remotes (copied with all its commands and its button map).">מכשיר חדש מהקטלוג של Logitech, או מכשיר מהשלטים האחרים שלך (מועתק עם כל הפקודות ומפת הכפתורים שלו).</p>
+    </div>
+    <button class="btn ghost icon-btn" id="lib-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <button class="btn" id="lib-catalogue" data-en="A new device from Logitech's catalogue…">מכשיר חדש מהקטלוג של Logitech…</button>
+  <input id="lib-search" class="search" placeholder="חיפוש לפי שם או סוג…" data-en-placeholder="Search by name or type…" autocomplete="off">
+  <div id="lib-list" class="lib-list"></div>
+</dialog>
+
+<dialog id="restore-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-en="The remote is empty">השלט ריק</h2>
+      <p class="muted small" data-en="There are no settings on this Touch — usually after a factory reset. You can put back the settings from one of its backups on this computer.">אין הגדרות ב-Touch הזה — בדרך כלל אחרי איפוס יצרן. אפשר להחזיר אליו את ההגדרות מאחד הגיבויים שלו במחשב.</p>
+    </div>
+    <button class="btn ghost icon-btn" id="restore-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <div id="restore-list" class="lib-list"></div>
+</dialog>
+
+<dialog id="about-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-en="About">אודות</h2>
+      <p class="muted small" id="about-version" dir="auto"></p>
+      <p class="muted small" data-en="Free software for programming Logitech Harmony remotes over USB, without Logitech's service.">תוכנה חופשית לתכנות שלטי Logitech Harmony דרך USB, בלי השירות של Logitech.</p>
+    </div>
+    <button class="btn ghost icon-btn" id="about-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <div id="about-body" class="about-body" dir="auto"></div>
+</dialog>
+
+<dialog id="act-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-en="New activity">פעילות חדשה</h2>
+      <p class="muted small" data-en="Choose which devices switch on, which input each one goes to, and which device controls what. You can change any button afterwards.">בחר אילו מכשירים נדלקים, לאיזו כניסה כל אחד עובר, ומי שולט במה. אחר כך אפשר לשנות כל כפתור.</p>
+    </div>
+    <button class="btn ghost icon-btn" id="act-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <div class="act-form">
+    <label for="newact-name" id="act-name-hint">שם הפעילות</label>
+    <input id="newact-name" class="search" maxlength="30">
+    <p class="muted small" id="act-letters" hidden></p>
+    <h4 data-en="Devices in the activity (in switch-on order)">מכשירים בפעילות (לפי סדר ההדלקה)</h4>
+    <div id="act-devices"></div>
+    <div class="act-roles">
+      <label><span data-en="Screen">מסך</span><select id="act-display"></select></label>
+      <label><span data-en="Main device (arrows, playback, menu)">מכשיר ראשי (חצים, ניגון, תפריט)</span><select id="act-main"></select></label>
+      <label><span data-en="Volume">ווליום</span><select id="act-volume"></select></label>
+    </div>
+    <div class="act-actions"><button class="btn primary" id="act-add" data-en="Create activity">צור פעילות</button></div>
+  </div>
+</dialog>
+
+<dialog id="cat-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 id="cat-title" data-en="Add a device from the catalogue">הוספת מכשיר מהקטלוג</h2>
+      <p class="muted small" id="cat-sub"></p>
+    </div>
+    <button class="btn ghost icon-btn" id="cat-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <input id="cat-search" class="search" placeholder="חיפוש…" data-en-placeholder="Search…" autocomplete="off">
+  <div id="cat-list" class="lib-list"></div>
+  <div id="cat-final" class="cat-final" hidden>
+    <label for="cat-label" id="cat-label-hint"></label>
+    <div class="rename"><input id="cat-label" maxlength="16" dir="ltr"><button class="btn primary" id="cat-add" data-en="Add">הוסף</button></div>
+    <button class="btn ghost" id="cat-back" data-en="Back to the list">חזרה לרשימה</button>
+  </div>
+</dialog>
+
+<div id="busy" class="busy" hidden><div class="spinner"></div><span id="busy-text"></span></div>
+<div id="toast" class="toast" hidden></div>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

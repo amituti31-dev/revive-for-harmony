@@ -1,0 +1,5 @@
+# Only on systems WITHOUT NetworkManager (install.sh decides): give the Touch's programming-mode network
+# adapter, named harmony0 by 99-harmony.rules, the address 192.168.2.2/24 as soon as it appears; the
+# remote is 192.168.2.1. With NetworkManager a profile for harmony0 does this instead, since its DHCP
+# attempt would undo an address set here.
+SUBSYSTEM=="net", ACTION=="add", KERNEL=="harmony0", RUN+="/bin/sh -c 'PATH=/usr/sbin:/sbin:/usr/bin:/bin; ip addr flush dev harmony0; ip addr add 192.168.2.2/24 dev harmony0; ip link set harmony0 up'"

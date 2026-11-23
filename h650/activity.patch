@@ -1,0 +1,286 @@
+diff --git a/packages/config/src/compose/composecatalogue.ts b/packages/config/src/compose/composecatalogue.ts
+index ee4ca5f7..29242346 100644
+--- a/packages/config/src/compose/composecatalogue.ts
++++ b/packages/config/src/compose/composecatalogue.ts
+@@ -71,6 +71,11 @@ export interface CatalogueDeviceRequest {
+   /** Otherwise the commands asked for, in page order, and what each pad says, the names by default. */
+   readonly commands?: readonly string[];
+   readonly labels?: readonly string[];
++  /**
++   * HarmonyUSB patch: under `full` too, what a command's pad says where its name has a letter no font of this
++   * configuration holds ("16:9" on a 650 with no colon): the code sent is the command's, only the drawn label differs.
++   */
++  readonly relabel?: Readonly<Record<string, string>>;
+   /** Which existing device list row's icon, and which device mode's key map shape, the device copies. */
+   readonly iconLike?: string;
+   readonly keysLike?: string;
+@@ -266,7 +271,7 @@ export function catalogueDevicePlan(c: Container, archive: CatalogueSource, requ
+     throw new ComposeError(full ? `${manufacturer} ${model} has no command whose code composes`
+       : 'a device needs commands, or full for every command');
+   }
+-  const labels = request.labels ?? wanted;
++  const labels = request.labels ?? wanted.map((name) => request.relabel?.[name] ?? name);
+   if (labels.length !== wanted.length) throw new ComposeError('one label per command, in the same order');
+   const commands: ComposeCommand[] = wanted.map((name) => {
+     const keycode = byName.get(name);
+@@ -368,7 +373,7 @@ export function composeCatalogueDevice(
+     ? labels.map((name, k) => ({ label: name, list: padList(k) }))
+     : layout.screen.flatMap((name) => {
+       const list = listOfName(name);
+-      return list === undefined ? [] : [{ label: name, list }];
++      return list === undefined ? [] : [{ label: request.relabel?.[name] ?? name, list }];
+     });
+   const keyLists = new Map<number, number>();
+   for (const [scan, name] of layout?.keys ?? []) {
+diff --git a/packages/config/src/compose/screenrecords.ts b/packages/config/src/compose/screenrecords.ts
+index 8b359b09..f736d095 100644
+--- a/packages/config/src/compose/screenrecords.ts
++++ b/packages/config/src/compose/screenrecords.ts
+@@ -519,6 +519,8 @@ export function withModeRecords(
+     throw new ScreenRecordError(`${built.screens.length} records were built for ${place.screens.length} places`);
+   }
+   const replace = new Map<ContainerPiece, ContainerPiece>();
++  /** HarmonyUSB patch: the record and key list of a page the built screen no longer has, taken out. */
++  const dropped = new Set<ContainerPiece>();
+   /** Where an offset into a replaced piece lands in its replacement, for the tail it carries. */
+   const moved = new Map<ContainerPiece, (offset: number) => number>();
+   /** The built piece each placed one stands for, which differ where a tail was appended. */
+@@ -548,7 +550,11 @@ export function withModeRecords(
+   place.screens.forEach((old, k) => {
+     const made = built.screens[k] as BuiltScreen;
+     const kind = old.what;
+-    if (old.programs.length !== made.programs.length) {
++    // HarmonyUSB patch: fewer pages (a menu that lost its last page's rows) is allowed when the caller says so; the
++    // old last pages' pieces are left where they are, named by no record of this mode.
++    const fewer = (globalThis as { __HARMONY_FEWER_PAGES?: boolean }).__HARMONY_FEWER_PAGES === true
++      && made.programs.length < old.programs.length && made.programs.length > 0;
++    if (old.programs.length !== made.programs.length && !fewer) {
+       throw new ScreenRecordError(`the ${kind} would have ${made.programs.length} pages where the configuration has `
+         + `${old.programs.length}, and a page is added by appendMode`);
+     }
+@@ -565,6 +571,12 @@ export function withModeRecords(
+     }
+     old.extras.forEach((piece, k) => swap(piece, extras[k] as ContainerPiece));
+     old.programs.forEach((piece, p) => {
++      if (p >= made.programs.length) {
++        dropped.add(piece);
++        dropped.add(old.records[p] as ContainerPiece);
++        dropped.add(old.lists[p] as ContainerPiece);
++        return;
++      }
+       swap(piece, made.programs[p] as ContainerPiece);
+       swap(old.records[p] as ContainerPiece, made.records[p] as ContainerPiece);
+       swap(old.lists[p] as ContainerPiece, made.lists[p] as ContainerPiece);
+@@ -591,35 +603,75 @@ export function withModeRecords(
+     }
+     return copy;
+   };
++  // HarmonyUSB patch: a copy of another length (a menu that lost a row) is spliced into its piece rather than refused,
++  // in a piece no built structure replaced: the piece's own addresses after it move with it, and so does every
++  // reference from elsewhere into the piece past it (`shifted`, applied in `redirect`). The layout lays pieces out again,
++  // so a shorter piece only moves what follows it.
++  const splices = new Map<ContainerPiece, { offset: number; old: number; bytes: Uint8Array; what: string }[]>();
+   place.screens.forEach((old, k) => {
+     const kind = old.what;
+     old.copies.forEach((at, p) => {
+-      const bytes = (built.screens[k] as BuiltScreen).copies[p] as Uint8Array;
++      // A page the built screen no longer has loses its copy too: copies are found by their order in the pool, so one
++      // left behind would be read as the next page's.
++      const bytes = ((built.screens[k] as BuiltScreen).copies[p] as Uint8Array | undefined) ?? new Uint8Array(0);
+       const into = writable(at.to);
+       const offset = moved.get(at.to)?.(at.offset) ?? at.offset;
+-      if (at.length !== bytes.length) {
+-        throw new ScreenRecordError(`the ${kind}'s page ${p + 1}'s copy would be ${bytes.length} bytes where `
+-          + `the configuration's is ${at.length}, and nothing names a copy to move what follows it`);
+-      }
+-      if (into.refs.some((ref) => ref.at + 3 > offset && ref.at < offset + bytes.length)) {
++      if (into.refs.some((ref) => ref.at + 3 > offset && ref.at < offset + Math.max(at.length, bytes.length))) {
+         throw new ScreenRecordError(`the ${kind}'s page ${p + 1}'s copy would overwrite an address`);
+       }
++      if (at.length !== bytes.length) {
++        if (replace.has(at.to)) {
++          throw new ScreenRecordError(`the ${kind}'s page ${p + 1}'s copy would be ${bytes.length} bytes where `
++            + `the configuration's is ${at.length}, inside a structure that is itself rebuilt`);
++        }
++        splices.set(into, [...(splices.get(into) ?? []), { offset, old: at.length, bytes, what: `${kind} page ${p + 1}` }]);
++        return;
++      }
+       into.bytes.set(bytes, offset);
+     });
+   });
+-  for (const [old, copy] of written) replace.set(old, copy);
++  const shifted = new Map<ContainerPiece, (offset: number) => number>();
++  for (const [into, list] of splices) {
++    const sorted = [...list].sort((a, b) => a.offset - b.offset);
++    for (let i = 1; i < sorted.length; i += 1) {
++      if (sorted[i]!.offset < sorted[i - 1]!.offset + sorted[i - 1]!.old) throw new ScreenRecordError('two copies overlap');
++    }
++    const parts: Uint8Array[] = [];
++    let from = 0;
++    for (const one of sorted) {
++      parts.push(into.bytes.subarray(from, one.offset), one.bytes);
++      from = one.offset + one.old;
++    }
++    parts.push(into.bytes.subarray(from));
++    const bytes = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
++    let at = 0;
++    for (const b of parts) { bytes.set(b, at); at += b.length; }
++    const shift = (offset: number): number => sorted.reduce(
++      (o, one) => (offset >= one.offset + one.old ? o + one.bytes.length - one.old : o), offset);
++    into.bytes = bytes;
++    into.refs = into.refs.map((ref) => ({ ...ref, at: shift(ref.at) }));
++    shifted.set(into, shift);
++  }
++  for (const [old, copy] of written) {
++    replace.set(old, copy);
++    const shift = shifted.get(copy);
++    if (shift !== undefined) shifted.set(old, shift);
++  }
+ 
+   // Every reference into a replaced piece, re-pointed.
+   const redirect = (ref: PieceRef): PieceRef => {
+     if (!('to' in ref)) return ref;
+     const made = replace.get(ref.to);
+     if (made === undefined) return ref;
+-    if (written.has(ref.to)) return { ...ref, to: made };
++    if (written.has(ref.to)) return { ...ref, to: made, offset: shifted.get(ref.to)?.(ref.offset) ?? ref.offset };
+     const length = place.lengths.get(ref.to) ?? 0;
+     if (ref.offset === 0 || ref.offset >= length) return { ...ref, to: made, offset: moved.get(ref.to)?.(ref.offset) ?? ref.offset };
+     const key = place.inline.get(ref.to)?.get(ref.offset);
+     const target = key === undefined ? undefined : built.inline.get(key) ?? built.homes.get(key);
+-    if (target === undefined) throw new ScreenRecordError('a reference names the inside of a replaced structure, and no text the built screens draw');
++    if (target === undefined) {
++      const which = place.screens.flatMap((sc) => [['own', sc.own], ['entry', sc.entry], ...sc.programs.map((x, i) => [`program${i}`, x]), ...sc.records.map((x, i) => [`record${i}`, x]), ...sc.lists.map((x, i) => [`list${i}`, x])].map(([n, x]) => [`${sc.what}:${n}`, x] as const)).find(([, x]) => x === ref.to)?.[0];
++      throw new ScreenRecordError(`a reference names the inside of a replaced structure (${which ?? '?'} at ${ref.offset} of ${length}, kind ${(ref as { kind?: string }).kind ?? '?'}), and no text the built screens draw`);
++    }
+     return { ...ref, to: target.to, offset: target.offset };
+   };
+   // Every piece of the result is a fresh object, so that a piece whose references change is the same
+@@ -645,7 +697,15 @@ export function withModeRecords(
+       return { ...pointed, to: fresh.get(pointed.to) ?? pointed.to };
+     });
+   }
+-  const rewrite = (run: ContainerPiece[]): ContainerPiece[] => run.map((piece) => fresh.get(piece) as ContainerPiece);
++  const gone = new Set([...dropped].map((piece) => fresh.get(piece)));
++  for (const one of sourceOf.keys()) {
++    if (gone.has(one)) continue;
++    if (one.refs.some((ref) => 'to' in ref && gone.has(ref.to))) {
++      throw new ScreenRecordError(`a ${one.owner ?? 'piece'} names a page the rebuilt screen no longer has`);
++    }
++  }
++  const rewrite = (run: ContainerPiece[]): ContainerPiece[] => run.map((piece) => fresh.get(piece) as ContainerPiece)
++    .filter((piece) => !gone.has(piece));
+   return {
+     ...layout,
+     keyTable: fresh.get(layout.keyTable) as ContainerPiece,
+diff --git a/packages/config/src/families/harmony-600-650-700/activityscreen.ts b/packages/config/src/families/harmony-600-650-700/activityscreen.ts
+index 417d3cf6..d121b48c 100644
+--- a/packages/config/src/families/harmony-600-650-700/activityscreen.ts
++++ b/packages/config/src/families/harmony-600-650-700/activityscreen.ts
+@@ -383,11 +383,26 @@ export function activityMaps(c: Container, starts: Arch14Starts): ActivityMaps {
+   const everything = Array.from({ length: highest + 1 }, (_, k) => k);
+   const activities = everything.filter((value) => value !== starts.idle);
+   const held = [...starts.startup.keys()].sort((a, b) => a - b);
+-  if (held.join() !== activities.join()) {
++  // HarmonyUSB patch: an activity taken off by remove650 keeps its value in the counter and its cases in the records
++  // keyed by it, and loses its menu row, so no start list holds it. Such a retired value is let through; its key map
++  // for the keypad map record's check is read off that record's own case.
++  const retired = activities.filter((value) => !held.includes(value));
++  if (held.some((value) => !activities.includes(value)) || false) {
+     throw new ComposeError(`the counter states activities ${activities.join(', ') || 'none'} and the start lists `
+       + `hold ${held.join(', ') || 'none'}`);
+   }
+-  const found = activityKeyedMaps(c, starts.counter, starts.idle, activities, starts.sets);
++  const sets = new Map(starts.sets);
++  for (const value of retired) {
++    for (const map of maps) {
++      const target = map.ranges.length === 0 ? map.entries.find(([key]) => key === value)?.[1] : undefined;
++      const queued = target === undefined ? undefined : caseQueued(c, target);
++      if (queued?.opcode === SELECT_BINDING_SET && (queued.operand & SELECT_BINDING_SET_MASK) === SELECT_BINDING_SET_MASK) {
++        sets.set(value, queued.operand & ~SELECT_BINDING_SET_MASK);
++        break;
++      }
++    }
++  }
++  const found = activityKeyedMaps(c, starts.counter, starts.idle, activities, sets);
+   // The keypad map record is in every file here that holds an activity, 55 of 55 distinct Harmony 600, 650
+   // and 700 files, Logitech's and ours built on them alike, and in none built on our empty configuration,
+   // whose first activity was composed with no record to add a case to, section 379.
+diff --git a/packages/config/src/families/harmony-600-650-700/menus.ts b/packages/config/src/families/harmony-600-650-700/menus.ts
+index 6b6e6e1e..a685e20a 100644
+--- a/packages/config/src/families/harmony-600-650-700/menus.ts
++++ b/packages/config/src/families/harmony-600-650-700/menus.ts
+@@ -103,6 +103,10 @@ export function fourSlotTemplate(c: Container, keysLike: string | undefined): Fo
+       if (keyRow === undefined) {
+         throw new ComposeError(`no device list row is labelled ${keysLike}, so there is no key map to copy`);
+       }
++      // HarmonyUSB patch: a caller can skip pages whose title or label font cannot spell its label (a page of a Hebrew
++      // device title drawn in a font of Hebrew letters alone), and the fonts come from the next page of the shape.
++      const skip = (globalThis as { __HARMONY_SKIP_FONTS?: Set<number> }).__HARMONY_SKIP_FONTS;
++      if (skip !== undefined && (skip.has(program[3]?.operands[0] as number) || skip.has(program[8 + own]?.operands[0] as number))) continue;
+       return {
+         chrome: builtChrome(chrome),
+         device: chrome,
+diff --git a/packages/config/src/screens/text.ts b/packages/config/src/screens/text.ts
+index 18336a82..69c81f20 100644
+--- a/packages/config/src/screens/text.ts
++++ b/packages/config/src/screens/text.ts
+@@ -438,6 +438,15 @@ function readCharacterMap(c: Container): CharacterMap | undefined {
+     if (found.drawn.resolved === 0) continue;
+     if (best === undefined || found.drawn.resolved > best.drawn.resolved) best = found;
+   }
++  // HarmonyUSB patch: codes the shape alphabets cannot read (Hebrew on the user's 650) may be supplied
++  // by the caller, read visually off this container's own fonts. Fills gaps, and wins for Hebrew
++  // letters, whose shapes the Latin alphabets misread (samekh is taken for "o").
++  const extra = (globalThis as { __HARMONY_EXTRA_CODES?: Map<number, string> }).__HARMONY_EXTRA_CODES;
++  if (best !== undefined && extra !== undefined) {
++    const codes = new Map(best.codes);
++    for (const [code, ch] of extra) if (!codes.has(code) || /[\u0590-\u05ff]/.test(ch)) codes.set(code, ch);
++    best = { ...best, codes };
++  }
+   return best;
+ }
+ 
+diff --git a/packages/config/src/shared/activities.ts b/packages/config/src/shared/activities.ts
+index c1cd9689..5ed47dcd 100644
+--- a/packages/config/src/shared/activities.ts
++++ b/packages/config/src/shared/activities.ts
+@@ -227,7 +227,10 @@ export function composeActivityFor(
+   c: Container, activity: ComposeActivity, start: ActivityStart, family: Family | undefined,
+ ): ComposedActivity {
+   if (activity.label === ''
+-      || [...activity.label].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) > 0x7e)) {
++      // HarmonyUSB patch: Hebrew letters too, which a 650 set up in Hebrew holds glyphs for (read through the caller's
++      // glyph table, text.ts); the speller still refuses any letter a font lacks, so nothing undrawable gets through.
++      || [...activity.label].some((ch) => (ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) > 0x7e)
++        && !(ch.charCodeAt(0) >= 0x5d0 && ch.charCodeAt(0) <= 0x5ea))) {
+     throw new ComposeError('an activity label is printable ASCII, which is what the glyphs draw');
+   }
+   if (c.architecture === undefined) throw new ComposeError('the container states no architecture');
+diff --git a/packages/config/src/shared/dropmodes.ts b/packages/config/src/shared/dropmodes.ts
+index 3490aaf4..2cac4f4d 100644
+--- a/packages/config/src/shared/dropmodes.ts
++++ b/packages/config/src/shared/dropmodes.ts
+@@ -139,7 +139,8 @@ export function withoutRanges(c: Container, cuts: readonly Cut[]): CutLayout {
+       const target = fresh.get(ref.to);
+       const offset = target === undefined ? undefined : map(ref.to, ref.offset);
+       if (target === undefined || offset === undefined) {
+-        throw new ComposeError(`a ${old.owner ?? 'piece'} that stays names a ${ref.to.owner ?? 'piece'} being taken out`);
++        throw new ComposeError(`a ${old.owner ?? 'piece'} that stays names a ${ref.to.owner ?? 'piece'} being taken out`
++          + ` (the field at ${(laid.offsetOf(old) ?? NaN) + ref.at}, naming ${(laid.offsetOf(ref.to) ?? NaN) + ref.offset})`);
+       }
+       return [{ at, to: target, offset }];
+     });
+diff --git a/packages/config/src/shared/spelling.ts b/packages/config/src/shared/spelling.ts
+index cb5cbf09..1466d076 100644
+--- a/packages/config/src/shared/spelling.ts
++++ b/packages/config/src/shared/spelling.ts
+@@ -19,6 +19,8 @@ export function codesFor(
+   map: NonNullable<ReturnType<typeof characterMap>>,
+   c: Container, set: FontSet, text: string, font: number,
+ ): number[] {
++  // HarmonyUSB patch: a caller may ask which fonts a composition spells in, to tell a person which letters it can use.
++  (globalThis as { __HARMONY_SPELLED?: (font: number, text: string) => void }).__HARMONY_SPELLED?.(font, text);
+   const out: number[] = [];
+   for (const ch of text) {
+     let found: number | undefined;

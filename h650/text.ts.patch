@@ -1,0 +1,38 @@
+diff --git a/packages/codec/src/text.ts b/packages/codec/src/text.ts
+index a397902..798abed 100644
+--- a/packages/codec/src/text.ts
++++ b/packages/codec/src/text.ts
+@@ -349,6 +349,15 @@ function readCharacterMap(c: Container): CharacterMap | undefined {
+     if (found.drawn.resolved === 0) continue;
+     if (best === undefined || found.drawn.resolved > best.drawn.resolved) best = found;
+   }
++  // HarmonyUSB patch: codes the shape alphabets cannot read (Hebrew on the user's 650) may be supplied
++  // by the caller, read visually off this container's own fonts. Fills gaps, and wins for Hebrew
++  // letters, whose shapes the Latin alphabets misread (samekh is taken for "o").
++  const extra = (globalThis as { __HARMONY_EXTRA_CODES?: Map<number, string> }).__HARMONY_EXTRA_CODES;
++  if (best !== undefined && extra !== undefined) {
++    const codes = new Map(best.codes);
++    for (const [code, ch] of extra) if (!codes.has(code) || /[֐-׿]/.test(ch)) codes.set(code, ch);
++    best = { ...best, codes };
++  }
+   return best;
+ }
+ 
+@@ -451,7 +460,16 @@ export function character(map: CharacterMap, code: number): string | undefined {
+ export function decode(glyphs: Uint8Array, map: CharacterMap, replacement = '¿'): string {
+   let out = '';
+   for (const code of glyphs) out += map.codes.get(code) ?? replacement;
+-  return out;
++  return hebrewToLogical(out);
++}
++
++/**
++ * HarmonyUSB patch: a 650 draws a string's glyphs left to right, so Hebrew is stored in visual order.
++ * Each maximal run of Hebrew letters and the spaces between them is reversed back to reading order, per
++ * drawn string, before callers such as `keyLabels` join a wrapped label's lines.
++ */
++function hebrewToLogical(s: string): string {
++  return s.replace(/[א-ת]+(?: +[א-ת]+)*/g, (run) => [...run].reverse().join(''));
+ }
+ 
+ /** A string a screen program draws, with where it is drawn and what draws it. */

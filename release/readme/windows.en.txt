@@ -1,0 +1,36 @@
+Revive for Harmony — Windows
+============================
+
+Free software for programming Logitech Harmony remotes over USB, without Logitech's service.
+Works with the Harmony 650 and the Harmony Touch. Nothing to install — everything is in the folder.
+For 64-bit Windows 10 and 11.
+
+Running
+-------
+1. Extract RevivForHarmony-windows.zip ("Extract all").
+2. In the folder, double-click HarmonyTouch.exe.
+   A black window opens (that is the program — keep it open) and the browser opens http://127.0.0.1:8765
+   Windows SmartScreen may warn because the program is not signed: "More info" -> "Run anyway".
+The button at the top switches between English and Hebrew.
+
+Harmony 650: connect it, "Read the 650's settings", edit, "Save to the remote" (up to about 10 minutes,
+do not unplug), then take the batteries out and put them back — only then does the remote load the changes.
+If Windows does not recognise the 650 after the batteries were out: double-click "Fix 650 connection.cmd".
+
+Harmony Touch: the first time, a Touch needs a one-time preparation (about 3 minutes): the program offers it
+and walks you through it. After that: "Enter programming mode", "Read settings from the remote", edit,
+"Save to the remote", and finally "Back to normal mode".
+The first time a Touch is in programming mode, double-click "Install Touch driver.cmd" (once per computer).
+If the program says the Touch's network connection has no address (happens on another USB port):
+"Fix Touch network.cmd".
+
+Before every save, a backup of the remote's settings goes into the backups folder next to the program.
+
+The SSH key
+-----------
+On its first run the program makes a personal SSH key in the keys folder next to it, which it uses to reach a
+Touch in programming mode. Do not share that folder. If you move the program to another folder or computer,
+take keys with it, or the Touch remotes already set up will not know the new key.
+
+Harmony and Logitech are trademarks of Logitech. This program is not made, endorsed or supported by Logitech.
+Third-party components and their licences: the licenses folder, and "About" in the program.

@@ -1,0 +1,52 @@
+diff --git a/packages/usb/src/transport.ts b/packages/usb/src/transport.ts
+index 238d3a5..313d026 100644
+--- a/packages/usb/src/transport.ts
++++ b/packages/usb/src/transport.ts
+@@ -297,8 +297,13 @@ export interface HidDeviceLike {
+ export function transportOver(device: HidDeviceLike): Transport {
+   return {
+     async write(report: Uint8Array): Promise<void> {
+-      const written = device.write(Array.from(report));
+-      if (written !== report.length) {
++      // HarmonyUSB patch: hidapi takes the first byte as the report ID on Windows and Linux (only its
++      // macOS backend tolerates a missing one), and the remote's reports have none, so a 0x00 has to
++      // lead or the command byte is swallowed as the ID and every byte after it shifts. Those
++      // backends then report the ID byte as written too. Measured on Windows; Linux is per hidapi's docs.
++      const prefixed = process.platform !== 'darwin';
++      const written = device.write(prefixed ? [0, ...report] : Array.from(report));
++      if (written !== report.length + (prefixed ? 1 : 0)) {
+         throw new TransportError(`wrote ${written} of ${report.length} bytes`);
+       }
+     },
+@@ -370,10 +375,21 @@ export async function listMicrochipBootloaders(): Promise<FoundRemote[]> {
+   return listMatching(isMicrochipBootloader);
+ }
+ 
++/**
++ * HarmonyUSB patch: node-hid, with its libusb driver on Linux. The kernel's hid_ignore() skips
++ * Logitech's Harmony range (0xC110-0xC14F), so a Harmony remote has no /dev/hidraw node there and
++ * node-hid's default hidraw driver cannot see it. Must be chosen before node-hid loads its binding.
++ */
++async function nodeHid(): Promise<typeof import('node-hid')> {
++  const hid = await import('node-hid');
++  if (process.platform === 'linux') hid.setDriverType('libusb');
++  return hid;
++}
++
+ async function listMatching(
+   matches: (vendorId: number, productId: number) => boolean,
+ ): Promise<FoundRemote[]> {
+-  const hid = await import('node-hid');
++  const hid = await nodeHid();
+   return hid
+     .devices()
+     .filter((d) => matches(d.vendorId, d.productId))
+@@ -432,7 +448,7 @@ export async function openHarmony(select: RemoteSelector = {}): Promise<Transpor
+   }
+   const found = candidates[0] as FoundRemote;
+   if (found.path === undefined) throw new TransportError('the remote reported no device path');
+-  const hid = await import('node-hid');
++  const hid = await nodeHid();
+   // Guarded, because this is the one function in the package that returns a path to real hardware.
+   return guardMutations(transportOver(new hid.HID(found.path)));
+ }

@@ -1,0 +1,36 @@
+; Harmony Touch/Elite in USB Ethernet mode (after root_touch.py) enumerates as a Linux
+; g_ether RNDIS gadget (VID_0525&PID_A4A2, class 02/02/FF) and Windows binds usbser.sys.
+; Copy of the inbox rndiscmp.inf with this hardware ID added. Unsigned INF; the driver
+; binary itself (usb8023.sys) is inbox and signed. Keep this file ASCII-only.
+
+[Version]
+Signature           = "$Windows NT$"
+Class               = Net
+ClassGUID           = {4d36e972-e325-11ce-bfc1-08002be10318}
+Provider            = %Provider%
+DriverVer           = 10/28/2026,1.0.0.0
+CatalogFile         = harmony-rndis.cat
+
+[Manufacturer]
+%Provider%          = RndisDevices,NTamd64
+
+[RndisDevices.NTamd64]
+%RndisDevice%       = RNDIS.NT.6.0, USB\VID_0525&PID_A4A2&REV_0316
+%RndisDevice%       = RNDIS.NT.6.0, USB\VID_0525&PID_A4A2
+
+[RNDIS.NT.6.0]
+Characteristics     = 0x84
+BusType             = 15
+include             = netrndis.inf
+needs               = usbrndis6.ndi
+*IfType             = 6
+*MediaType          = 0
+*PhysicalMediaType  = 14
+
+[RNDIS.NT.6.0.Services]
+include             = netrndis.inf
+needs               = usbrndis6.ndi.Services
+
+[Strings]
+Provider            = "Harmony USB"
+RndisDevice         = "Harmony Remote (USB Ethernet)"

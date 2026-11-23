@@ -1,0 +1,101 @@
+{
+ "DongleIndex": 0,
+ "InterDeviceDelay": 500,
+ "HoldInterKeyDelay": 100,
+ "DeviceType": 0,
+ "RegisterSection": null,
+ "ContentProfileKey": 0,
+ "DeviceOrder": 0,
+ "DeviceProfileUri": "",
+ "SetupState": 1,
+ "DeviceSearchType": 1,
+ "GlobalDeviceVersionId-": 0,
+ "DeviceTypeDisplayName": "",
+ "FriendlyName": null,
+ "Transport": 1,
+ "PressMinRepeats": 1,
+ "PrivateAddType": 0,
+ "RegionalCharset": null,
+ "Tokens": null,
+ "BTAddress": null,
+ "DongleRFID": 0,
+ "AutoDetectedDevice": null,
+ "GlobalLanguageVersionId-": 0,
+ "ParentDeviceId": null,
+ "DecodedEdid": null,
+ "DefaultPressMinRepeats": 1,
+ "ParentDeviceModel": "",
+ "RenewSection": null,
+ "IsMultiCode": false,
+ "GroupName": null,
+ "DefaultInterDeviceDelay": 500,
+ "ParentDevice-": 0,
+ "DeviceAddedDate": "",
+ "ParentDeviceManufacturer": "",
+ "AppLaunchConfigs": [],
+ "PictureId": null,
+ "IsKeyboardAssociated": false,
+ "IsScartCableSupported": false,
+ "Manufacturer": "",
+ "Icon": 0,
+ "Id-": 0,
+ "IsInterKeyDelayOptimized": false,
+ "SuggestedDisplay": "DEFAULT",
+ "ControlPort": 0,
+ "EncodedEdid": null,
+ "InterKeyDelay": 100,
+ "DeviceClassification": 0,
+ "DeviceCapabilitiesWithPriority": [
+  {
+   "Capability": null,
+   "DeviceCapability": 4,
+   "HasCapability": false,
+   "Priority": 10
+  },
+  {
+   "Capability": null,
+   "DeviceCapability": 5,
+   "HasCapability": false,
+   "Priority": 120
+  },
+  {
+   "Capability": null,
+   "DeviceCapability": 6,
+   "HasCapability": false,
+   "Priority": 110
+  },
+  {
+   "Capability": null,
+   "DeviceCapability": 16,
+   "HasCapability": false,
+   "Priority": 20
+  },
+  {
+   "Capability": null,
+   "DeviceCapability": 18,
+   "HasCapability": false,
+   "Priority": 20
+  },
+  {
+   "Capability": null,
+   "DeviceCapability": 3,
+   "HasCapability": false,
+   "Priority": 170
+  },
+  {
+   "Capability": null,
+   "DeviceCapability": 26,
+   "HasCapability": false,
+   "Priority": 10
+  }
+ ],
+ "CopiedDeviceSource": -1,
+ "State": 1,
+ "HoldInterDeviceDelay": 0,
+ "Name": "",
+ "Model": "",
+ "ActivityIds": null,
+ "Characterization": -1,
+ "HoldMinRepeats": 0,
+ "DefaultInterKeyDelay": 100
+}

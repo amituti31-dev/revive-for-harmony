@@ -1,0 +1,25 @@
+Revive for Harmony — macOS
+==========================
+
+Free software for programming Logitech Harmony remotes over USB, without Logitech's service.
+On a Mac it works with the Harmony 650. The Harmony Touch cannot be programmed from macOS: in programming
+mode the Touch connects as a USB network adapter of a kind macOS has no driver for — for the Touch, use the
+Windows or Linux version.
+
+Running
+-------
+1. Open RevivForHarmony-macos-*.tar.gz (double-click).
+2. The program is not signed by Apple, so macOS blocks it the first time. In Terminal, in the folder:
+       xattr -dr com.apple.quarantine .
+   (or right-click HarmonyTouch -> "Open" -> "Open").
+3. In Terminal, in the folder: ./HarmonyTouch
+   A Terminal window opens (that is the program — keep it open) and the browser opens http://127.0.0.1:8765
+The button at the top switches between English and Hebrew.
+
+Harmony 650: connect it, "Read the 650's settings", edit, "Save to the remote" (up to about 10 minutes,
+do not unplug), then take the batteries out and put them back — only then does the remote load the changes.
+
+Before every save, a backup of the remote's settings goes into the backups folder next to the program.
+
+Harmony and Logitech are trademarks of Logitech. This program is not made, endorsed or supported by Logitech.
+Third-party components and their licences: the licenses folder, and "About" in the program.

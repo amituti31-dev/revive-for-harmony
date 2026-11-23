@@ -1,0 +1,32 @@
+# Private: never in the repository (and never in a download, package-linux.py / package.py check it too)
+keys/
+backups/
+library/
+prepared/
+*.pem
+id_*
+harmony_owner*
+NUL
+
+# Downloaded or made at run time
+catalogue/
+runtime/
+
+# Builds and their inputs fetched from the network
+build/
+dist/
+.venv/
+.venv-build/
+__pycache__/
+*.pyc
+release/*.zip
+release/*.tar.gz
+release/HarmonyTouch/
+release/HarmonyTouch-linux/HarmonyTouch
+release/HarmonyTouch-linux/runtime/
+release/HarmonyTouch-linux/keys/
+release/HarmonyTouch-linux/library/
+release/HarmonyTouch-linux/backups/
+
+# Scratch: clones, test configurations of the user's remotes, renders, node toolchains
+work/
