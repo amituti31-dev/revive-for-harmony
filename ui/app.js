@@ -133,6 +133,7 @@ function showStatus(st) {
   if (!st.touchUnsupported) updatePrep(st);
   $('btn-load').hidden = st.mode !== 'program' || !!model;
   $('btn-normal').hidden = st.mode !== 'program';
+  $('btn-learn').hidden = st.mode !== 'normal' || !!st.touchUnsupported;
   const current = { none: 'connect', stuck: 'connect', noip: 'program', classic: 'load', normal: 'program', program: 'load', restarting: 'program' }[st.mode];
   const order = ['connect', 'program', 'load', 'edit'];
   document.querySelectorAll('#steps li').forEach((li) => {
@@ -812,7 +813,7 @@ function renderLibrary() {
   const bySerial = {};
   items.forEach((e) => (bySerial[e.serial] ||= []).push(e));
   $('lib-list').innerHTML = Object.entries(bySerial).map(([serial, list]) => `
-    <div class="lib-group"><h4 title="${esc(serial)}">${L('משלט', 'From remote')} …${esc(serial.slice(-6))}</h4>
+    <div class="lib-group"><h4 title="${esc(serial)}">${serial === 'learned' ? L('מכשירים שלמדת', 'Devices you learned') : `${L('משלט', 'From remote')} …${esc(serial.slice(-6))}`}</h4>
       ${list.map((e) => `
         <div class="lib-item">
           <span class="ico">${deviceIcon(e)}</span>
@@ -1119,3 +1120,87 @@ reload().catch(() => call('/api/classic/model').then((m) => { classic = m; rende
   window.addEventListener('resize', fit);
   fit();
 }
+
+// --- לימוד מכשיר ב-Touch (touch_learn): במצב רגיל לומדים, המכשיר נשמר במחשב, ובמצב תכנות מוסיפים אותו מ"הוסף מכשיר" ---
+const LEARN_GROUPS = () => [
+  [L('הדלקה', 'Power'), ['PowerToggle', 'PowerOn', 'PowerOff']],
+  [L('עוצמה', 'Volume'), ['VolumeUp', 'VolumeDown', 'Mute']],
+  [L('ערוצים', 'Channels'), ['ChannelUp', 'ChannelDown', 'Guide', 'Info']],
+  [L('ניווט', 'Navigation'), ['DirectionUp', 'DirectionDown', 'DirectionLeft', 'DirectionRight', 'OK', 'Menu', 'Back', 'Exit', 'Home']],
+  [L('כניסות', 'Inputs'), ['Input']],
+  [L('ניגון', 'Playback'), ['Play', 'Pause', 'Stop', 'Rewind', 'FastForward', 'Record']],
+  [L('מספרים', 'Numbers'), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']],
+  [L('צבעים', 'Colours'), ['Red', 'Green', 'Yellow', 'Blue']],
+];
+const LEARN_TYPES = () => [[1, L('טלוויזיה', 'TV')], [5, L('רסיבר / מגבר', 'Receiver / amplifier')], [7, L('מקרן', 'Projector')],
+  [4, L('DVD / Blu-ray', 'DVD / Blu-ray')], [14, L('ממיר כבלים', 'Cable box')], [16, L('ממיר לווין', 'Satellite')],
+  [63, L('נגן מדיה', 'Media player')], [9, L('קונסולת משחקים', 'Game console')], [0, L('אחר', 'Other')]];
+let learnCodes = {};
+let learnExtra = [];
+
+function learnedText(c) {
+  const what = c.nec ? `NEC ${c.nec.address}·${c.nec.command}` : L(`${c.count} הבהובים`, `${c.count} flashes`);
+  const sure = c.agree >= 2 ? L(` · ${c.agree} לחיצות זהות`, ` · ${c.agree} matching presses`) : '';
+  return `✓ ${what}${sure}`;
+}
+
+function renderLearn() {
+  const row = (name) => {
+    const c = learnCodes[name];
+    return `<div class="learn-row${c ? ' done' : ''}"><span class="name">${esc(cmdLabel(name))}</span>
+      <span class="got">${c ? esc(learnedText(c)) : ''}</span>
+      <button class="btn ghost" data-learn="${esc(name)}">${c ? L('שוב', 'Again') : L('למד', 'Learn')}</button></div>`;
+  };
+  const groups = LEARN_GROUPS();
+  if (learnExtra.length) groups.push([L('כפתורים נוספים', 'More buttons'), learnExtra]);
+  $('learn-buttons').innerHTML = groups.map(([title, names]) =>
+    `<div class="learn-group"><h4>${title}</h4>${names.map(row).join('')}</div>`).join('');
+  $('learn-buttons').querySelectorAll('[data-learn]').forEach((b) => b.addEventListener('click', () => learnOne(b.dataset.learn)));
+  const n = Object.keys(learnCodes).length;
+  $('learn-count').textContent = n ? plural(n, 'כפתורים נלמדו', 'button learned', 'buttons learned') : '';
+  $('learn-save').disabled = !n;
+}
+
+function learnOne(name) {
+  run(L(`מקשיב… לחץ עכשיו על "${cmdLabel(name)}" בשלט המקורי, מכוון אל הקצה של ה-Touch (לחיצה של שנייה)`,
+    `Listening… press "${cmdLabel(name)}" on the original remote now, aimed at the end of the Touch (about a second)`), async () => {
+    const r = await call('/api/learn/capture', { timeout: 15 });
+    learnCodes[name] = r.code;
+    renderLearn();
+  });
+}
+
+function openLearn() {
+  learnCodes = {};
+  learnExtra = [];
+  $('learn-name').value = '';
+  $('learn-custom').value = '';
+  $('learn-type').innerHTML = LEARN_TYPES().map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
+  renderLearn();
+  $('learn-dialog').showModal();
+  $('learn-name').focus();
+}
+
+$('btn-learn').addEventListener('click', openLearn);
+$('learn-close').addEventListener('click', () => $('learn-dialog').close());
+$('learn-custom-add').addEventListener('click', () => {
+  const name = $('learn-custom').value.trim().replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+-]{1,24}$/.test(name)) return toast(L('שם הכפתור באותיות אנגליות וספרות, בלי רווחים', 'The button name in English letters and digits, without spaces'), true);
+  if (!LEARN_GROUPS().some(([, names]) => names.includes(name)) && !learnExtra.includes(name)) learnExtra.push(name);
+  $('learn-custom').value = '';
+  renderLearn();
+  learnOne(name);
+});
+$('learn-save').addEventListener('click', () => {
+  const name = $('learn-name').value.trim();
+  if (!name) { $('learn-name').focus(); return toast(L('צריך שם למכשיר', 'The device needs a name'), true); }
+  run(L('שומר…', 'Saving…'), async () => {
+    await call('/api/learn/save', {
+      name, deviceType: Number($('learn-type').value),
+      commands: Object.entries(learnCodes).map(([n, c]) => ({ name: n, raw: c.raw, nec: c.nec })),
+    });
+    $('learn-dialog').close();
+    alert(L(`המכשיר "${name}" נשמר במחשב.\n\nכדי להוסיף אותו לשלט: "כניסה למצב תכנות" ← "קרא הגדרות מהשלט" ← "+ הוסף מכשיר", והוא יופיע שם תחת "מכשירים שלמדת".`,
+      `The device "${name}" is saved on this computer.\n\nTo add it to the remote: "Enter programming mode" → "Read settings from the remote" → "+ Add device", where it appears under "Devices you learned".`));
+  });
+});

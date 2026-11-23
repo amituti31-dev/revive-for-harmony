@@ -207,14 +207,17 @@ def build_device(cat, codeset, protocol_ids, dev_id, first_cmd_id, label, templa
     funcs = _functions()
     commands = []
     for i, c in enumerate(codeset["commands"]):
-        if c["protocol"] not in protocol_ids:
+        learned = c.get("raw") is not None  # קוד שנלמד מהשלט המקורי (touch_learn): Raw, בלי KeyCode ובלי פרוטוקול
+        if not learned and c["protocol"] not in protocol_ids:
             raise ValueError(tr(f'הפרוטוקול "{c["protocol"]}" חסר בקטלוג', f'The catalogue lacks the protocol "{c["protocol"]}"'))
         fid, group, ctype = funcs.get(c["name"], (None, 0, "Unknown"))
-        cmd = {"Raw": None}
+        cmd = {"Raw": c["raw"] if learned else None}
         cmd.update({"FunctionId-": fid} if fid is not None else {"FunctionId": None})
-        cmd.update({"KeyCode": c["keycode"], "DateTaught": None, "Parameters": None, "TransportType": 1,
-                    "Name": c["name"], "FunctionGroupId": group, "ProtocolId": protocol_ids[c["protocol"]],
-                    "CommandTypeId": ctype, "IsLearned": False, "Id-": first_cmd_id + i})
+        cmd.update({"KeyCode": None if learned else c["keycode"],
+                    "DateTaught": f"/Date({int(time.time() * 1000)}+0000)/" if learned else None,
+                    "Parameters": None, "TransportType": 1,
+                    "Name": c["name"], "FunctionGroupId": group, "ProtocolId": None if learned else protocol_ids[c["protocol"]],
+                    "CommandTypeId": ctype, "IsLearned": learned, "Id-": first_cmd_id + i})
         commands.append(cmd)
     features = [_input_feature(dev_id, ver, cat), _power_feature(dev_id, ver, cat), _channel_feature(dev_id, ver, cat)]
     features += _state_features(dev_id, ver, cat)
@@ -311,6 +314,33 @@ def entry(data, slug, file, label=None):
 
 
 # --- בדיקה מול הגיבויים ---
+def entry_learned(data, learned, label=None):
+    """מכשיר שנלמד (DATA/learned/*.json: name, deviceType, commands [{name, raw}]) → רשומה ל-TouchConfig.add_device.
+    הפקודות בשמות של Logitech (PowerToggle, VolumeUp...) כדי שמפת הכפתורים, ההדלקה והפעילויות יעבדו כמו במכשיר מהקטלוג."""
+    commands = [c for c in learned.get("commands") or [] if c.get("raw")]
+    if not commands:
+        raise ValueError(tr("לא נלמד אף כפתור במכשיר הזה", "No button was learned for this device"))
+    names = {c["name"] for c in commands}
+    if {"PowerOn", "PowerOff"} <= names:
+        power = {"type": "discrete", "on": ["PowerOn"], "off": ["PowerOff"]}
+    elif "PowerToggle" in names:
+        power = {"type": "toggle", "toggle": ["PowerToggle"]}
+    else:
+        power = {}
+    cat = {"manufacturer": "Learned", "model": learned["name"], "deviceType": learned.get("deviceType", 0),
+           "power": power, "timing": {"interKeyDelay": 100, "interDeviceDelay": 500, "pressMinRepeats": 1}}
+    codeset = {"commands": [{"name": c["name"], "raw": c["raw"]} for c in commands]}
+    devices = data["DeviceList.json"]["DevicesWithFeatures"]
+    template = devices[0]["Device"] if devices else json.loads((BUNDLE / "touch_device_template.json").read_text())
+    dev_id = max(_ids(data) | {80000000}) + 1
+    from touch_config import check_name
+    label = check_name((label or "").strip() or learned["name"])
+    if any(d["Device"]["Name"] == label for d in devices):
+        raise ValueError(tr(f'כבר יש בשלט מכשיר בשם "{label}" — בחר שם אחר', f'The remote already has a device called "{label}" — choose another name'))
+    dev = build_device(cat, codeset, {}, dev_id, dev_id + 1, label, template)
+    return {"device": dev, "map": build_map(dev), "protocols": []}
+
+
 def _check():
     """בונה מחדש כל מכשיר מהגיבויים שנמצא בקטלוג ומשווה."""
     import glob

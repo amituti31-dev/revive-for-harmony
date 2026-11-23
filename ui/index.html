@@ -21,6 +21,7 @@
     <button id="btn-load" class="btn primary" hidden data-en="Read settings from the remote">קרא הגדרות מהשלט</button>
     <button id="btn-load-650" class="btn primary" hidden data-en="Read the 650's settings">קרא הגדרות מה-650</button>
     <button id="btn-normal" class="btn ghost" hidden data-en="Back to normal mode">החזר למצב רגיל</button>
+    <button id="btn-learn" class="btn ghost" hidden data-en="Learn a device…">למד מכשיר…</button>
     <button id="btn-lang" class="btn ghost" title="Language / שפה">English</button>
     <button id="btn-about" class="btn ghost" title="אודות ורישיונות" data-en-title="About and licences" data-en="About">אודות</button>
   </div>
@@ -121,6 +122,28 @@
     <button class="btn ghost icon-btn" id="about-close" aria-label="סגור" data-en-aria="Close">✕</button>
   </div>
   <div id="about-body" class="about-body" dir="auto"></div>
+</dialog>
+
+<dialog id="learn-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-en="Learn a device">לימוד מכשיר</h2>
+      <p class="muted small" data-en="For a device that is not in the catalogue: the Touch learns each button from the device's own remote. Aim that remote at the end of the Touch, 2-5 cm away, and press for about a second.">למכשיר שלא נמצא בקטלוג: ה-Touch לומד כל כפתור מהשלט המקורי של המכשיר. מכוונים את השלט המקורי אל הקצה של ה-Touch, במרחק 2-5 ס"מ, ולוחצים לחיצה של שנייה.</p>
+    </div>
+    <button class="btn ghost icon-btn" id="learn-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <div class="act-form">
+    <div class="learn-top">
+      <label><span data-en="Device name (English letters)">שם המכשיר (באותיות אנגליות)</span><input id="learn-name" class="search" maxlength="20" dir="ltr" placeholder="Projector"></label>
+      <label><span data-en="Type">סוג</span><select id="learn-type"></select></label>
+    </div>
+    <div id="learn-buttons"></div>
+    <div class="learn-custom">
+      <input id="learn-custom" class="search" maxlength="24" dir="ltr" placeholder="Netflix" aria-label="שם של כפתור אחר" data-en-aria="Another button's name">
+      <button class="btn ghost" id="learn-custom-add" data-en="Learn another button">למד כפתור אחר</button>
+    </div>
+    <div class="act-actions"><span class="muted small" id="learn-count"></span><button class="btn primary" id="learn-save" data-en="Save the device">שמור את המכשיר</button></div>
+  </div>
 </dialog>
 
 <dialog id="act-dialog" class="dialog">
