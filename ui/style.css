@@ -286,3 +286,5 @@ body {
 .learn-existing { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .learn-existing .item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .learn-existing .item b { flex: 1; }
+.learned-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.learned-actions { display: flex; gap: 8px; }

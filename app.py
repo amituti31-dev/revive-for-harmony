@@ -486,8 +486,8 @@ def learn_api(method, path, body):
         if not code:
             # "לא נקלט" הוא לא תקלה: הלימוד ברצף מדלג, והלימוד הבודד מסביר (תקלה אמיתית — Touch מנותק — נזרקת כשגיאה)
             return {"ok": False, "nothing": True,
-                    "error": tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ לחיצה ארוכה, שנייה.",
-                                "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press for about a second.")}
+                    "error": tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ פעם אחת.",
+                                "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press once.")}
         return {"ok": True, "code": code}
     if path == "/api/learn/save" and method == "POST":
         from touch_config import check_name
@@ -622,7 +622,11 @@ def api(method, path, body):
     if cfg is None:
         raise ValueError(tr("עוד לא נקראו הגדרות מהשלט", "The remote's settings have not been read yet"))
     if path == "/api/model":
-        return {**cfg.model(), "changes": cfg.changes(), "serial": STATE["serial"], "undo": undo_count("touch")}
+        m = cfg.model()
+        names = {d["name"] for d in m["devices"]}
+        # מכשירים שנלמדו ועוד לא נוספו לשלט הזה — הממשק מציע להוסיף אותם (שמירה בחלון הלימוד היא רק למחשב)
+        pending = [d["name"] for d in learned_devices() if d["name"] not in names]
+        return {**m, "changes": cfg.changes(), "serial": STATE["serial"], "undo": undo_count("touch"), "learnedPending": pending}
     if path == "/api/library":
         present = {d["id"] for d in cfg.model()["devices"]}
         names = {d["name"] for d in cfg.model()["devices"]}

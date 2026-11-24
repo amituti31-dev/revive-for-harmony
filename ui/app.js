@@ -877,14 +877,38 @@ function buttonsCard(map, kind, title) {
   return html + `</div></section>`;
 }
 
+// מכשיר שנלמד נשמר קודם רק במחשב; כאן מציעים להוסיף אותו לשלט שנקרא, בלחיצה אחת
+let learnedDismissed = new Set();
+function learnedNotice() {
+  const names = (model.learnedPending || []).filter((n) => !learnedDismissed.has(n));
+  return names.map((n) => `<div class="notice learned-notice"><span>${L(`למדת את <b dir="ltr">${esc(n)}</b> ועוד לא הוספת אותו לשלט הזה.`,
+    `You learned <b dir="ltr">${esc(n)}</b> and have not added it to this remote yet.`)}</span>
+    <span class="learned-actions"><button class="btn primary" data-add-learned="${esc(n)}">${L('הוסף עכשיו', 'Add it now')}</button>
+    <button class="btn ghost" data-dismiss-learned="${esc(n)}">${L('לא עכשיו', 'Not now')}</button></span></div>`).join('');
+}
+function wireLearnedNotice(p) {
+  p.querySelectorAll('[data-add-learned]').forEach((b) => b.addEventListener('click', () => run(L('מוסיף…', 'Adding…'), async () => {
+    const r = await call('/api/edit', { op: 'add_device', key: `learned:${b.dataset.addLearned}` });
+    selected = { kind: 'device', id: r.id };
+    await reload();
+    toast(L(`"${b.dataset.addLearned}" נוסף. כדי שיגיע לשלט — ${SAVE()}, ואחר כך "החזר למצב רגיל".`,
+      `"${b.dataset.addLearned}" was added. To put it on the remote, ${SAVE()}, then "Back to normal mode".`));
+  })));
+  p.querySelectorAll('[data-dismiss-learned]').forEach((b) => b.addEventListener('click', () => {
+    learnedDismissed.add(b.dataset.dismissLearned);
+    renderPanel();
+  }));
+}
+
 function renderPanel() {
   const p = $('panel');
   if (!selected) {
-    p.innerHTML = `<section class="card"><div class="empty">${L('אין בשלט מכשירים או פעילויות. התחל ב"+ הוסף מכשיר".', 'The remote has no devices or activities. Start with "+ Add device".')}</div></section>`;
+    p.innerHTML = learnedNotice() + `<section class="card"><div class="empty">${L('אין בשלט מכשירים או פעילויות. התחל ב"+ הוסף מכשיר".', 'The remote has no devices or activities. Start with "+ Add device".')}</div></section>`;
+    wireLearnedNotice(p);
     return;
   }
   const map = model.maps.find((m) => m.kind === selected.kind && m.ownerId === selected.id);
-  let html = '';
+  let html = learnedNotice();
   if (selected.kind === 'activity') {
     const a = model.activities.find((x) => x.id === selected.id);
     html += `<div class="panel-head"><div><h2>${esc(a.name)}</h2>
@@ -910,6 +934,7 @@ function renderPanel() {
       <div class="cmd-list">${d.commands.map((c) => `<span title="${esc(c.name)}">${esc(cmdLabel(c.name))}</span>`).join('')}</div></section>`;
   }
   p.innerHTML = html;
+  wireLearnedNotice(p);
 
   const remove = $('btn-remove');
   if (remove) remove.addEventListener('click', () => {
@@ -1206,8 +1231,8 @@ function renderLearn() {
 }
 
 function learnOne(name) {
-  run(L(`מקשיב… לחץ עכשיו על "${cmdLabel(name)}" בשלט המקורי, מכוון אל הקצה של ה-Touch (לחיצה של שנייה)`,
-    `Listening… press "${cmdLabel(name)}" on the original remote now, aimed at the end of the Touch (about a second)`), async () => {
+  run(L(`מקשיב… לחץ עכשיו על "${cmdLabel(name)}" בשלט המקורי, מכוון אל הקצה של ה-Touch (לחיצה אחת)`,
+    `Listening… press "${cmdLabel(name)}" on the original remote now, aimed at the end of the Touch (one press)`), async () => {
     const r = await call('/api/learn/capture', { timeout: 15 });
     if (!r.ok) return toast(r.error || L('לא נקלט קוד', 'No code was picked up'), true);
     learnCodes[name] = r.code;
@@ -1350,8 +1375,8 @@ $('learn-save').addEventListener('click', () => {
     }
     learnDirty = false;
     $('learn-dialog').close();
-    alert(L(`המכשיר "${name}" נשמר במחשב.\n\nכדי להוסיף אותו לשלט: "כניסה למצב תכנות" ← "קרא הגדרות מהשלט" ← "+ הוסף מכשיר", והוא יופיע שם תחת "מכשירים שלמדת".`,
-      `The device "${name}" is saved on this computer.\n\nTo add it to the remote: "Enter programming mode" → "Read settings from the remote" → "+ Add device", where it appears under "Devices you learned".`));
+    alert(L(`המכשיר "${name}" נשמר במחשב — עוד לא בשלט.\n\nכדי להכניס אותו לשלט: "כניסה למצב תכנות" ← "קרא הגדרות מהשלט", ואז יופיע למעלה "הוסף עכשיו". אחר כך "שמור לשלט".`,
+      `The device "${name}" is saved on this computer — not on the remote yet.\n\nTo put it on the remote: "Enter programming mode" → "Read settings from the remote", and "Add it now" appears at the top. Then "Save to the remote".`));
   });
 });
 
