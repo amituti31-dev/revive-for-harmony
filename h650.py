@@ -67,7 +67,10 @@ def read_config_from_remote():
         r = Remote(dev)
         ident = r.identity()
         if ident["arch"] not in ARCH:
-            raise IOError(tr(f"דגם לא נתמך (arch {ident['arch']})", f"Unsupported model (arch {ident['arch']})"))
+            name = {12: "Harmony One", 9: "Harmony 525/515", 8: "Harmony 880/885/785", 10: "Harmony 890/895",
+                    16: "Harmony 300/350"}.get(ident["arch"], f"Harmony (arch {ident['arch']})")
+            raise IOError(tr(f"השלט המחובר הוא {name}, והתוכנה עוד לא תומכת בו. היא עובדת עם Harmony 650 (וכנראה גם 600/700) ועם Harmony Touch. לא נקרא ולא נכתב כלום.",
+                             f"The connected remote is a {name}, which the program does not support yet. It works with the Harmony 650 (likely the 600/700 too) and the Harmony Touch. Nothing was read or written."))
         head = r.read_flash(CONFIG_BASE, 16)
         if head[:4] != b"GSPM":
             raise IOError(tr("אין בשלט הגדרות תקינות", "The remote holds no valid settings"))
@@ -96,7 +99,7 @@ def identify():
     r = subprocess.run([node(), str(WRITER), "identify"], capture_output=True, text=True, encoding="utf-8",
                        env=node_env())
     if r.returncode:
-        raise IOError(tr("זיהוי ה-650 נכשל: ", "Identifying the 650 failed: ") + (r.stderr.strip().splitlines() or ["?"])[-1])
+        raise IOError(explain("הפנייה ל-650", "Reaching the 650", (r.stderr.strip().splitlines() or [""])[-1]))
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
@@ -139,7 +142,9 @@ def write(config, base, unit, commit=False, as_is=False, log=print):
                 result = line[7:]
         err = p.stderr.read().strip()
         if p.wait():
-            raise IOError(tr("הכתיבה נעצרה: ", "Writing stopped: ") + (err.splitlines() or ["?"])[-1])
+            raise IOError(tr("הכתיבה ל-650 נעצרה באמצע. מה שהיה בשלט לפני הכתיבה שמור במחשב: חבר את ה-650 ולחץ \"שחזור גיבוי…\" כדי להחזיר אותו. ",
+                              "Writing to the 650 stopped midway. What the remote held before is kept on this computer: connect the 650 and click \"Restore a backup…\" to put it back. ")
+                          + tr(f"(פרטים טכניים: {(err.splitlines() or [''])[-1]})", f"(Technical details: {(err.splitlines() or [''])[-1]})"))
         return result
 
 
@@ -182,6 +187,31 @@ def models(slug):
             for m in _fetch(f"devices/{slug}/index.json")]
 
 
+def explain(action_he, action_en, detail, changed=False):
+    """הודעה טכנית מהכלים (באנגלית) → הסבר פשוט, עם הפרטים בסוגריים בסוף. changed=False: מוסיף ששום דבר לא השתנה."""
+    import re as _re
+    d = (detail or "").strip()
+    low = d.lower()
+    glyph = _re.search(r"has no glyph for '(.)'", d)
+    if glyph:
+        why = tr(f'השלט לא יודע לצייר את האות "{glyph.group(1)}" (יש בו רק אותיות ש-Logitech השתמשו בהן). נסה שם בלי האות הזו.',
+                 f'The remote cannot draw the letter "{glyph.group(1)}" (it holds only the letters Logitech used). Try a name without it.')
+    elif "pixels" in low or "does not fit" in low or "too wide" in low or "too long" in low:
+        why = tr("השם ארוך מדי למסך של השלט. נסה שם קצר יותר.", "The name is too long for the remote's screen. Try a shorter one.")
+    elif "no harmony" in low or "not connected" in low or "could not open" in low or "cannot open" in low or "no device" in low:
+        why = tr("ה-650 לא מחובר. חבר אותו בכבל ונסה שוב.", "The 650 is not connected. Connect it by cable and try again.")
+    elif "timeout" in low or "timed out" in low or "did not answer" in low:
+        why = tr("ה-650 לא ענה. נתק וחבר את הכבל (ואם זה לא עוזר — הוצא והחזר סוללות) ונסה שוב.",
+                 "The 650 did not answer. Unplug and replug the cable (if that does not help, take the batteries out and back) and try again.")
+    elif "not in this configuration" in low or "not found" in low:
+        why = tr("זה כבר לא נמצא בהגדרות. קרא את ההגדרות מה-650 מחדש.", "That is no longer in the settings. Read the 650's settings again.")
+    else:
+        why = tr("משהו בהגדרות של ה-650 לא אפשר את זה.", "Something in the 650's settings did not allow this.")
+    tail = "" if changed else tr(" שום דבר לא השתנה.", " Nothing was changed.")
+    tech = tr(f" (פרטים טכניים: {d})", f" (Technical details: {d})") if d else ""
+    return tr(f"{action_he} לא הצליחה. ", f"{action_en} did not work. ") + why + tail + tech
+
+
 class DeviceLimit(ValueError):
     """בשלט כבר יש 8 מכשירים — המספר של השירות של Logitech (MaxDevicesPerAccount), לא מגבלה ידועה של השלט."""
 
@@ -206,7 +236,7 @@ def compose(config, slug, file, label, inputs=True, beyond=False):
             last = (r.stderr.strip().splitlines() or ["?"])[-1]
             if "this model holds" in last:
                 raise DeviceLimit(last)
-            raise ValueError(tr("הוספת המכשיר נדחתה: ", "The device was refused: ") + last)
+            raise ValueError(explain("הוספת המכשיר", "Adding the device", last))
         return open(out, "rb").read(), json.loads(r.stdout.strip().splitlines()[-1])
 
 
@@ -225,7 +255,7 @@ def activity_info(config):
         json.dump({str(k): v for k, v in GLYPHS.items()}, open(glyphs, "w", encoding="utf-8"), ensure_ascii=False)
         r = subprocess.run([node(), str(ACTIVITY), src, "--info", glyphs], capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
-            raise ValueError(tr("קריאת המכשירים נכשלה: ", "Reading the devices failed: ") + (r.stderr.strip().splitlines() or ["?"])[-1])
+            raise ValueError(explain("קריאת המכשירים", "Reading the devices", (r.stderr.strip().splitlines() or [""])[-1]))
         return json.loads(r.stdout.strip().splitlines()[-1])
 
 
@@ -297,7 +327,7 @@ def edit(config, edits):
         json.dump(edits, open(eds, "w"))
         r = subprocess.run([node(), str(EDITOR), src, eds, out], capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
-            raise ValueError(tr("העריכה נדחתה: ", "The edit was refused: ") + (r.stderr.strip().splitlines() or ["?"])[-1])
+            raise ValueError(explain("שינוי הכפתור", "Changing the button", (r.stderr.strip().splitlines() or [""])[-1]))
         return open(out, "rb").read()
 
 
@@ -317,7 +347,9 @@ def decode(config):
         json.dump({str(k): v for k, v in GLYPHS.items()}, open(glyphs, "w", encoding="utf-8"), ensure_ascii=False)
         r = subprocess.run([node(), str(BRIDGE), cfg, out, glyphs], capture_output=True, text=True, encoding="utf-8")
         if r.returncode:
-            raise IOError(tr("פענוח ההגדרות נכשל: ", "Decoding the settings failed: ") + (r.stderr.strip().splitlines() or ["?"])[-1])
+            raise IOError(tr("קריאת ההגדרות של ה-650 לא הצליחה — ייתכן שהן פגומות (למשל אחרי כתיבה שנקטעה). אפשר להחזיר גיבוי ב\"שחזור גיבוי…\". ",
+                          "Reading the 650's settings did not work — they may be damaged (for example after a write that was cut off). You can put a backup back with \"Restore a backup…\". ")
+                          + tr(f"(פרטים טכניים: {(r.stderr.strip().splitlines() or [''])[-1]})", f"(Technical details: {(r.stderr.strip().splitlines() or [''])[-1]})"))
         return json.load(open(out, encoding="utf-8"))  # פלט הגשר הגולמי; model() בונה ממנו תצוגה
 
 

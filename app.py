@@ -310,7 +310,7 @@ def classic_add_activity(body):
         if "printable ASCII" in msg:
             raise ValueError(tr("השם יכול להכיל רק אותיות אנגליות או עבריות, ספרות וסימנים רגילים (עד 20 תווים)",
                                 "The name may hold only English or Hebrew letters, digits and ordinary signs (up to 20)")) from None
-        raise ValueError(tr(f"הוספת הפעילות נדחתה: {msg}", f"The activity was refused: {msg}")) from None
+        raise ValueError(h650.explain("הוספת הפעילות", "Adding the activity", msg)) from None
     STATE.update(classic=h650.decode(new), classic_work=new, classic_edits={})
     if baked:
         STATE["classic_added"].append(tr(f"שינויים ב-{baked} כפתורים", f"changes to {baked} buttons"))
@@ -350,7 +350,7 @@ def classic_remove(body):
                                 "הוסף פעילות אחרת ואז הסר את זו.",
                                 "At least one activity has to stay (a new activity takes its start screen's font from it). "
                                 "Add another activity, then remove this one.")) from None
-        raise ValueError(tr(f"ההסרה נדחתה: {e}", f"The removal was refused: {e}")) from None
+        raise ValueError(h650.explain("ההסרה", "The removal", str(e))) from None
     STATE.update(classic=h650.decode(new), classic_work=new, classic_edits={})
     if baked:
         STATE["classic_added"].append(tr(f"שינויים ב-{baked} כפתורים", f"changes to {baked} buttons"))

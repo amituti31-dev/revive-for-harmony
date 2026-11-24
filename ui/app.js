@@ -123,18 +123,21 @@ function showStatus(st) {
     normal: L('Harmony Touch מחובר · מצב רגיל', 'Harmony Touch connected · normal mode'),
     program: L('Harmony Touch · מצב תכנות', 'Harmony Touch · programming mode'),
     restarting: L('השלט מאתחל…', 'The remote is restarting…'),
+    unsupported: L(`${st.model || 'Harmony'} מחובר · לא נתמך`, `${st.model || 'Harmony'} connected · not supported`),
   }[st.mode];
   $('status-text').textContent = text;
   // המספר הסידורי רק ב-tooltip: הוא מבדיל בין שלטים, אבל לא אומר כלום למשתמש
   $('status').title = st.serial ? L(`מספר סידורי: ${st.serial}`, `Serial number: ${st.serial}`) : '';
   $('status').className = 'pill ' + ({ normal: 'warn', program: 'ok', classic: 'ok' }[st.mode] || '');
   $('mac-note').hidden = !st.touchUnsupported;
+  $('unsupported-note').hidden = st.mode !== 'unsupported';
+  if (st.mode === 'unsupported') $('unsupported-model').textContent = st.model || 'Harmony';
   $('btn-program').hidden = st.mode !== 'normal' || st.prepared === false || !!st.touchUnsupported;
   if (!st.touchUnsupported) updatePrep(st);
   $('btn-load').hidden = st.mode !== 'program' || !!model;
   $('btn-normal').hidden = st.mode !== 'program';
   $('btn-learn').hidden = st.mode !== 'normal' || !!st.touchUnsupported;
-  const current = { none: 'connect', stuck: 'connect', noip: 'program', classic: 'load', normal: 'program', program: 'load', restarting: 'program' }[st.mode];
+  const current = { none: 'connect', unsupported: 'connect', stuck: 'connect', noip: 'program', classic: 'load', normal: 'program', program: 'load', restarting: 'program' }[st.mode];
   const order = ['connect', 'program', 'load', 'edit'];
   document.querySelectorAll('#steps li').forEach((li) => {
     const i = order.indexOf(li.dataset.step);

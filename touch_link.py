@@ -47,12 +47,17 @@ def status():
         return {"mode": "program", "serial": m.group().decode() if m else None}
     if hid.enumerate(0x046D, ELITE_PID):
         h = HarmonyHid(ELITE_PID)
-        serial = None
+        serial, skin = None, None
         if h.open():
             try:
-                serial = h.get_sysinfo().get("serial_number")
+                info = h.get_sysinfo()
+                serial, skin = info.get("serial_number"), info.get("skin")
             finally:
                 h.close()
+        from touch_prepare import model_of
+        model, supported = model_of(skin)
+        if skin and not supported:  # Elite/Ultimate וכו' על אותו מזהה USB — לא נתמכים
+            return {"mode": "unsupported", "serial": serial, "model": model}
         # ב-macOS אין דרייבר ל-RNDIS (חיבור הרשת של מצב תכנות), אז אי אפשר לתכנת Touch משם
         return {"mode": "normal", "serial": serial, **({"touchUnsupported": True} if sys.platform == "darwin" else {})}
     if any(d["product_id"] != ELITE_PID for d in hid.enumerate(0x046D) if 0xC110 <= d["product_id"] <= 0xC14F):

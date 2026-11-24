@@ -26,6 +26,16 @@ DROPBEAR = BUNDLE / "vendor" / "dropbearmulti_musl"
 KEY_PUB = DATA / "keys" / "harmony_owner.pub"
 PREPARED = DATA / "prepared"
 TESTED_FIRMWARE = "4.15.330"
+# הדגם לפי /sys/sysinfo (skin). 0x63 = Harmony Touch — שלושת השלטים של המשתמש. השאר מטבלת MODEL_NAME שבקושחה
+# (/opt/luadraws/appscommon/harmony.lua): דגמים אחרים על אותו מזהה USB (0xc12b), שההכנה לא נבנתה ולא נבדקה עבורם.
+TOUCH_SKINS = {"0x63"}
+MODEL_NAMES = {"0x63": "Harmony Touch", "0x64": "Harmony Ultimate", "0x66": "Harmony Ultimate One", "0x69": "Harmony Ultimate Home",
+               "0x6c": "Harmony Ultimate Home", "0x6f": "Harmony Elite", "0x70": "Harmony 950"}
+
+
+def model_of(skin):
+    skin = (skin or "").lower()
+    return MODEL_NAMES.get(skin, f"Harmony (skin {skin or '?'})"), skin in TOUCH_SKINS
 
 BOOTSTRAP = b"""#!/bin/sh
 # Revive for Harmony: one-time preparation of a Harmony Touch. Logitech's firmware and screens stay as they are.
@@ -99,7 +109,9 @@ def info():
         h.close()
     serial = sysinfo.get("serial_number")
     firmware = sysinfo.get("fw_ver")
+    model, supported = model_of(sysinfo.get("skin"))
     return {"serial": serial, "firmware": firmware, "skin": sysinfo.get("skin"), "arch": sysinfo.get("arch"),
+            "model": model, "supported": supported,
             "testedFirmware": firmware == TESTED_FIRMWARE, "prepared": is_prepared(serial)}
 
 
@@ -112,7 +124,12 @@ def prepare(serial, progress):
     if not h.open():
         raise IOError(tr("לא נמצא Harmony Touch במצב רגיל ב-USB", "No Harmony Touch found in normal mode on USB"))
     try:
-        found = h.get_sysinfo().get("serial_number")
+        info_now = h.get_sysinfo()
+        found = info_now.get("serial_number")
+        model, supported = model_of(info_now.get("skin"))
+        if not supported:
+            raise IOError(tr(f"השלט המחובר הוא {model} — ההכנה נבנתה ונבדקה רק על Harmony Touch. לא נכתב כלום.",
+                             f"The connected remote is a {model} — the preparation was built and tested on the Harmony Touch only. Nothing was written."))
         if found != serial:
             raise IOError(tr(f"השלט המחובר ({found}) הוא לא השלט שנבחר ({serial}) — לא נכתב כלום",
                              f"The connected remote ({found}) is not the one chosen ({serial}) — nothing was written"))
