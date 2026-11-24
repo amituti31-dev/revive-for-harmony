@@ -38,7 +38,7 @@ EOF
 
 .venv-build/bin/python -m PyInstaller --noconfirm --onefile --console --name HarmonyTouch \
   --add-data "$HERE/ui:ui" --add-data "$STAGE/bin:h650/bin" --add-data "$HERE/h650/fonts:h650/fonts" \
-  --add-data "$HERE/h650/archive:h650/archive" --add-data "$HERE/touch_functions.json:." --add-data "$HERE/touch_device_template.json:." \
+  --add-data "$HERE/h650/archive:h650/archive" --add-data "$HERE/h650/irindex.bin:h650" --add-data "$HERE/h650/ircodesets.json.gz:h650" --add-data "$HERE/touch_functions.json:." --add-data "$HERE/touch_device_template.json:." \
   --add-data "$HERE/licenses:licenses" --add-data "$HERE/vendor/dropbearmulti_musl:vendor" \
   --hidden-import hid --distpath dist --workpath build --specpath build app.py
 

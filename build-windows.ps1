@@ -14,7 +14,7 @@ uv pip install --python .venv-build\Scripts\python.exe pyinstaller hidapi
 $here = $PSScriptRoot
 .venv-build\Scripts\python.exe -m PyInstaller --noconfirm --onefile --console --name HarmonyTouch `
   --add-data "$here\ui;ui" --add-data "$here\h650\bin;h650\bin" --add-data "$here\h650\fonts;h650\fonts" `
-  --add-data "$here\h650\archive;h650\archive" --add-data "$here\touch_functions.json;." --add-data "$here\touch_device_template.json;." `
+  --add-data "$here\h650\archive;h650\archive" --add-data "$here\h650\irindex.bin;h650" --add-data "$here\h650\ircodesets.json.gz;h650" --add-data "$here\touch_functions.json;." --add-data "$here\touch_device_template.json;." `
   --add-data "$here\licenses;licenses" --add-data "$here\vendor\dropbearmulti_musl;vendor" `
   --hidden-import hid --distpath dist --workpath build --specpath build app.py
 

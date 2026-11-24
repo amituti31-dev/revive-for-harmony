@@ -310,7 +310,11 @@ function renderClassic() {
   $('changes').innerHTML = (classic.added || []).map((a) => `<li>${esc(a)}</li>`).join('')
     + (classic.changes > (classic.added || []).length ? `<li>${L('כפתורים שהשתנו מסומנים בצהוב', 'Changed buttons are marked in yellow')}</li>` : '');
 
-  let html = `<div class="notice">${L('אפשר לשנות מה <b>כפתור פיזי</b> שולח, בפעילות או במכשיר. כפתורים שבמסך מוצגים בלבד, כי השם שמצויר עליהם לא משתנה.',
+  let html = (classic.identifiedPending || []).filter((d) => !learnedDismissed.has(d.name)).map((d) => `
+    <div class="notice learned-notice"><span>${L(`זיהית את <b dir="ltr">${esc(d.name)}</b> ועוד לא הוספת אותו ל-650.`, `You identified <b dir="ltr">${esc(d.name)}</b> and have not added it to the 650 yet.`)}</span>
+    <span class="learned-actions"><button class="btn primary" data-add-ident="${esc(d.catalogue)}" data-name="${esc(d.name)}">${L('הוסף עכשיו', 'Add it now')}</button>
+    <button class="btn ghost" data-dismiss-learned="${esc(d.name)}">${L('לא עכשיו', 'Not now')}</button></span></div>`).join('');
+  html += `<div class="notice">${L('אפשר לשנות מה <b>כפתור פיזי</b> שולח, בפעילות או במכשיר. כפתורים שבמסך מוצגים בלבד, כי השם שמצויר עליהם לא משתנה.',
     'You can change what a <b>physical button</b> sends, in an activity or a device. On-screen buttons are shown only, since the label drawn on them cannot change.')}</div>`;
   const keypadCard = (title, rows) => rows.length ? `<section class="card"><div class="card-head"><h3>${title}</h3><span class="count">${rows.length}</span></div>
     <div class="btn-grid two"><div class="gh">${L('כפתור', 'Button')}</div><div class="gh">${L('שולח', 'Sends')}</div>
@@ -340,6 +344,15 @@ function renderClassic() {
     if (!d.keypad && !d.screen) html += `<section class="card"><div class="empty">${L('למכשיר הזה אין מפת כפתורים משלו.', 'This device has no button map of its own.')}</div></section>`;
   }
   $('panel').innerHTML = html;
+  $('panel').querySelectorAll('[data-add-ident]').forEach((b) => b.addEventListener('click', () => {
+    const [slug, file] = b.dataset.addIdent.split('/');
+    run(L('מוסיף את המכשיר (מוריד את הקודים מהקטלוג)…', 'Adding the device (downloading its codes from the catalogue)…'),
+      () => classicAddCatalogue(slug, file, b.dataset.name));
+  }));
+  $('panel').querySelectorAll('[data-dismiss-learned]').forEach((b) => b.addEventListener('click', () => {
+    learnedDismissed.add(b.dataset.dismissLearned);
+    renderClassic();
+  }));
   $('panel').querySelectorAll('select[data-list]').forEach((s) => s.addEventListener('change', () => run(L('מעדכן…', 'Updating…'), async () => {
     const [group, code] = s.value.split(':').map(Number);
     await call('/api/classic/edit', { list: Number(s.dataset.list), entry: Number(s.dataset.entry), group, code });
@@ -456,26 +469,7 @@ $('cat-add').addEventListener('click', () => {
     });
     return;
   }
-  run(adding, async () => {
-    let r = await call('/api/classic/add-device', { slug: catPick.slug, file: catPick.file, label });
-    if (r.limit) {
-      const go = confirm(L('ב-650 כבר יש 8 מכשירים — המספר ש-Logitech הרשו בשירות שלהם.\n\n'
-        + 'זו מגבלה של השירות שלהם, לא מגבלה ידועה של השלט: 650 עם 9 מכשירים כבר עבד אצל משתמש, '
-        + 'אבל זה עדיין ניסיוני.\n\nלהוסיף בכל זאת? לפני השמירה נשמר גיבוי, ואם השלט לא יעבוד טוב — משחזרים אותו.',
-      'The 650 already has 8 devices — the number Logitech\'s service allowed.\n\n'
-        + 'That was their service\'s limit, not a known limit of the remote: a 650 with 9 devices has worked for a user, '
-        + 'but it is still experimental.\n\nAdd it anyway? A backup is kept before saving, and if the remote misbehaves you can restore it.'));
-      if (!go) return;
-      r = await call('/api/classic/add-device', { slug: catPick.slug, file: catPick.file, label, beyond: true });
-    }
-    classic = await call('/api/classic/model');
-    classicSel = { kind: 'device', i: classic.devices.findIndex((d) => d.name === label) };
-    renderClassic();
-    const renamed = (r.summary.relabelled || []).length
-      ? L(` שמות שהשלט לא יכול לצייר שונו במסך: ${r.summary.relabelled.join(', ')}.`, ` Names the remote cannot draw were changed on screen: ${r.summary.relabelled.join(', ')}.`) : '';
-    toast(L(`${label} נוסף עם ${r.summary.catalogueCommands} פקודות.${renamed} כדי שיגיע לשלט — ${SAVE()}.`,
-      `${label} was added with ${r.summary.catalogueCommands} commands.${renamed} To put it on the remote, ${SAVE()}.`));
-  });
+  run(adding, () => classicAddCatalogue(catPick.slug, catPick.file, label));
 });
 
 function classicOptions(sel) {
@@ -1274,6 +1268,8 @@ async function renderLearnExisting() {
 }
 
 function openLearn() {
+  identSigs = [];
+  $('ident-results').innerHTML = '';
   learnCodes = {};
   learnExtra = [];
   learnDirty = false;
@@ -1415,3 +1411,75 @@ window.addEventListener('beforeunload', (e) => {
   const pending = (classic && classic.changes) || (model && model.changes && model.changes.length);
   if (pending) { e.preventDefault(); e.returnValue = ''; }
 });
+
+// מכשיר מהקטלוג ל-650 (מחלון הקטלוג, או מכשיר שזוהה אוטומטית): גם השאלה על מעבר ל-8 מכשירים
+async function classicAddCatalogue(slug, file, label) {
+    let r = await call('/api/classic/add-device', { slug, file, label });
+    if (r.limit) {
+      const go = confirm(L('ב-650 כבר יש 8 מכשירים — המספר ש-Logitech הרשו בשירות שלהם.\n\n'
+        + 'זו מגבלה של השירות שלהם, לא מגבלה ידועה של השלט: 650 עם 9 מכשירים כבר עבד אצל משתמש, '
+        + 'אבל זה עדיין ניסיוני.\n\nלהוסיף בכל זאת? לפני השמירה נשמר גיבוי, ואם השלט לא יעבוד טוב — משחזרים אותו.',
+      'The 650 already has 8 devices — the number Logitech\'s service allowed.\n\n'
+        + 'That was their service\'s limit, not a known limit of the remote: a 650 with 9 devices has worked for a user, '
+        + 'but it is still experimental.\n\nAdd it anyway? A backup is kept before saving, and if the remote misbehaves you can restore it.'));
+      if (!go) return;
+      r = await call('/api/classic/add-device', { slug, file, label, beyond: true });
+    }
+    classic = await call('/api/classic/model');
+    classicSel = { kind: 'device', i: classic.devices.findIndex((d) => d.name === label) };
+    renderClassic();
+    const renamed = (r.summary.relabelled || []).length
+      ? L(` שמות שהשלט לא יכול לצייר שונו במסך: ${r.summary.relabelled.join(', ')}.`, ` Names the remote cannot draw were changed on screen: ${r.summary.relabelled.join(', ')}.`) : '';
+    toast(L(`${label} נוסף עם ${r.summary.catalogueCommands} פקודות.${renamed} כדי שיגיע לשלט — ${SAVE()}.`,
+      `${label} was added with ${r.summary.catalogueCommands} commands.${renamed} To put it on the remote, ${SAVE()}.`));
+}
+
+// --- זיהוי אוטומטי (ir_match): לחיצה על השלט המקורי → מותג וסוג מהקטלוג, ואז המכשיר המלא נכנס כמו מכשיר מהקטלוג ---
+const TYPE_SHORT = { 1: 'TV', 4: 'DVD', 5: 'Receiver', 7: 'Projector', 9: 'Console', 14: 'Cable Box', 16: 'Satellite', 18: 'DVR', 19: 'Amp', 63: 'Player' };
+const typeName = (t) => { const f = LEARN_TYPES().find(([v]) => v === t); return f ? f[1] : L('מכשיר', 'Device'); };
+let identSigs = [];
+function identify() {
+  run(L('מקשיב… לחץ פעם אחת על כפתור כלשהו בשלט המקורי (למשל הדלקה), מכוון אל הקצה של ה-Touch',
+    'Listening… press any button once on the original remote (for example power), aimed at the end of the Touch'), async () => {
+    const r = await call('/api/learn/identify', { capture: true, sigs: identSigs, timeout: 15 });
+    if (!r.ok) return toast(r.error || L('לא נקלט קוד', 'No code was picked up'), true);
+    identSigs = r.sigs;
+    renderIdent(r);
+  });
+}
+function renderIdent(r) {
+  const presses = identSigs.length === 1 ? L('לחיצה אחת', 'one press') : plural(identSigs.length, 'לחיצות', 'press', 'presses');
+  if (!r.groups.length) {
+    $('ident-results').innerHTML = `<p>${L(`לא נמצא בקטלוג מכשיר שמתאים ל-${presses}. אפשר ללמוד את הכפתורים אחד אחד למטה.`,
+      `No device in the catalogue matches ${presses}. You can learn the buttons one by one below.`)}</p>
+      <div class="ident-actions"><button class="btn ghost" id="ident-reset">${L('להתחיל מחדש', 'Start over')}</button></div>`;
+  } else {
+    $('ident-results').innerHTML = `<p class="muted small">${L(`לפי ${presses}:`, `From ${presses}:`)}</p>` + r.groups.map((g, i) => `
+      <div class="ident-row"><div class="what"><b>${esc(g.brand)} · ${esc(typeName(g.deviceType))}</b>
+        <span>${L(`${g.codesets} התאמות בקטלוג · למשל ${esc(g.example)}`, `${g.codesets} matches in the catalogue · e.g. ${esc(g.example)}`)}${g.buttons.length ? ` · ${L('זיהיתי', 'recognised')}: ${g.buttons.map((b) => esc(cmdLabel(b.split('/')[0]))).join(', ')}` : ''}</span></div>
+        <button class="btn ${i === 0 ? 'primary' : 'ghost'}" data-ident="${i}">${L('זה המכשיר', 'This is it')}</button></div>`).join('')
+      + `<div class="ident-actions">${r.total > 1 ? `<button class="btn ghost" id="ident-more">${L('לחץ עוד כפתור כדי לדייק', 'Press another button to narrow it down')}</button>` : ''}
+        <button class="btn ghost" id="ident-reset">${L('להתחיל מחדש', 'Start over')}</button></div>`;
+    $('ident-results').querySelectorAll('[data-ident]').forEach((b) => b.addEventListener('click', () => identChoose(r.groups[Number(b.dataset.ident)])));
+  }
+  const more = $('ident-more');
+  if (more) more.addEventListener('click', identify);
+  $('ident-reset').addEventListener('click', () => { identSigs = []; $('ident-results').innerHTML = ''; });
+}
+function identChoose(g) {
+  const name = `${g.brand} ${TYPE_SHORT[g.deviceType] || ''}`.trim().slice(0, 20);
+  run(L('שומר…', 'Saving…'), async () => {
+    const body = { name, catalogue: g.device, deviceType: g.deviceType, brand: g.brand };
+    let r = await call('/api/learn/save', body);
+    if (r.exists) {
+      if (!confirm(L(`כבר יש מכשיר שמור בשם "${name}". להחליף אותו?`, `A device called "${name}" is already saved. Replace it?`))) return;
+      r = await call('/api/learn/save', { ...body, overwrite: true });
+    }
+    learnDirty = false;
+    identSigs = [];
+    $('learn-dialog').close();
+    alert(L(`זוהה: ${g.brand} ${typeName(g.deviceType)} — נשמר במחשב בשם "${name}", עם כל הכפתורים מהקטלוג.\n\nכדי להכניס אותו לשלט:\n• Touch: "כניסה למצב תכנות" ← "קרא הגדרות מהשלט", ולמעלה יופיע "הוסף עכשיו".\n• 650: "קרא הגדרות מה-650", ולמעלה יופיע "הוסף עכשיו".\nואז "שמור לשלט".`,
+      `Identified: ${g.brand} ${typeName(g.deviceType)} — saved on this computer as "${name}", with all its buttons from the catalogue.\n\nTo put it on a remote:\n• Touch: "Enter programming mode" → "Read settings from the remote", and "Add it now" appears at the top.\n• 650: "Read the 650's settings", and "Add it now" appears at the top.\nThen "Save to the remote".`));
+  });
+}
+$('ident-start').addEventListener('click', () => { identSigs = []; identify(); });

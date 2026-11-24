@@ -288,3 +288,11 @@ body {
 .learn-existing .item b { flex: 1; }
 .learned-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 .learned-actions { display: flex; gap: 8px; }
+.ident-box { border: 2px solid var(--accent); border-radius: 12px; padding: 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+.ident-head { display: flex; flex-direction: column; gap: 2px; }
+.ident-box > .btn { align-self: flex-start; }
+.ident-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.ident-row .what { flex: 1; min-width: 0; }
+.ident-row .what span { display: block; font-size: 12px; color: var(--muted); }
+.ident-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.learn-manual-title { margin: 4px 0 0; }

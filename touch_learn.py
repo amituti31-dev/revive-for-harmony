@@ -183,3 +183,9 @@ def capture(timeout=15.0, open_device=None, cancel=None):
             except Exception:
                 pass
         h.close()
+
+
+def durations_of_raw(raw):
+    """הצורה של ה-Touch (F<תדר>P..S..) → משכים במיקרו-שניות, מתחיל בהבהוב (ל-ir_match)."""
+    import re
+    return [int(v, 16) for v in re.findall(r"[PS]([0-9A-F]+)", raw)]

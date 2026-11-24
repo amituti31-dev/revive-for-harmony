@@ -12,6 +12,8 @@ service. It reads the remote, lets you change it, and writes it back. Everything
 | Read and back up the remote | yes | yes |
 | Change what a button sends | physical buttons | every button and gesture |
 | Add a device from Logitech's device catalogue | yes, also past Logitech's limit of 8 | yes |
+| Identify a device from one press on its own remote, then add it with all its buttons | yes (the Touch listens) | yes |
+| Learn buttons from a device's own remote | no | yes |
 | Add an activity | yes (names in the letters the remote's fonts hold) | yes |
 | Remove devices and activities, several at once | yes | yes |
 | Start from an empty remote after a factory reset | no | yes |
@@ -80,6 +82,8 @@ Logitech.
 | קריאה וגיבוי של השלט | כן | כן |
 | שינוי מה שכפתור שולח | כפתורים פיזיים | כל הכפתורים והמחוות |
 | הוספת מכשיר מהקטלוג של Logitech | כן, גם מעבר למגבלת 8 המכשירים של Logitech | כן |
+| זיהוי מכשיר מלחיצה אחת על השלט שלו, והוספה עם כל הכפתורים | כן (ה-Touch מקשיב) | כן |
+| לימוד כפתורים מהשלט המקורי של מכשיר | לא | כן |
 | הוספת פעילות | כן (בשם רק אותיות שיש בגופנים של השלט) | כן |
 | הסרת מכשירים ופעילויות, גם כמה ביחד | כן | כן |
 | התחלה משלט ריק אחרי איפוס יצרן | לא | כן |

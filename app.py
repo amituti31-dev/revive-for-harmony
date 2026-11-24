@@ -22,6 +22,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 from i18n import set_lang, tr
 from version import VERSION
 import touch_learn
+import ir_match
 
 def pause(message):
     """עוצר עד Enter כדי שחלון הטרמינל לא ייסגר — ושקט כשאין מקלדת (stdin סגור)."""
@@ -92,6 +93,9 @@ def classic_view():
     view = h650.model(STATE["classic"], {k: v[:2] for k, v in edits.items()}, classic_uses())
     view["changes"] = len(edits) + len(STATE["classic_added"])
     view["undo"] = undo_count("classic")
+    names = {d["name"] for d in view["devices"]}
+    view["identifiedPending"] = [{"name": d["name"], "catalogue": d["catalogue"]} for d in learned_devices()
+                                 if d.get("catalogue") and d["name"] not in names]
     view["added"] = STATE["classic_added"]
     return view
 
@@ -467,12 +471,13 @@ def learned_devices():
     return out
 
 
+IR_INDEX = None  # ir_match.Index, נטען בפעם הראשונה
 LEARN_CANCEL = threading.Event()  # "דלג"/"סיום" בלימוד ברצף: עוצר האזנה שכבר רצה (מחוץ ל-LOCK)
 
 
 def learn_api(method, path, body):
     if path == "/api/learn/list":
-        return [{"name": d["name"], "deviceType": d.get("deviceType", 0),
+        return [{"name": d["name"], "deviceType": d.get("deviceType", 0), "catalogue": d.get("catalogue"),
                  "commands": [{"name": c["name"], "nec": c.get("nec")} for c in d.get("commands", [])]}
                 for d in learned_devices()]
     if path == "/api/learn/capture" and method == "POST":
@@ -489,11 +494,48 @@ def learn_api(method, path, body):
                     "error": tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ פעם אחת.",
                                 "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press once.")}
         return {"ok": True, "code": code}
+    if path == "/api/learn/identify" and method == "POST":
+        # זיהוי אוטומטי: לחיצה אחת (או כמה) על השלט המקורי → מותג וסוג מתוך הקטלוג (ir_match)
+        sigs = [int(x, 16) for x in body.get("sigs") or []]
+        if body.get("capture"):
+            if touch_link.status().get("mode") != "normal":
+                raise ValueError(tr("כדי לזהות, ה-Touch צריך להיות מחובר במצב רגיל (לא במצב תכנות).",
+                                    "To identify, the Touch has to be connected in normal mode (not programming mode)."))
+            LEARN_CANCEL.clear()
+            code = touch_learn.capture(timeout=float(body.get("timeout") or 15), cancel=LEARN_CANCEL)
+            if code and code.get("cancelled"):
+                return {"ok": False, "cancelled": True}
+            if not code:
+                return {"ok": False, "nothing": True,
+                        "error": tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ פעם אחת.",
+                                    "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press once.")}
+            sig = ir_match.signature(touch_learn.durations_of_raw(code["raw"]))
+            if sig is None:
+                return {"ok": False, "nothing": True,
+                        "error": tr("הקוד שנקלט קצר מדי לזיהוי. נסה כפתור אחר (למשל הדלקה או ווליום).",
+                                    "The code picked up is too short to identify. Try another button (for example power or volume).")}
+            sigs.append(sig)
+        global IR_INDEX
+        if IR_INDEX is None:
+            IR_INDEX = ir_match.Index.load()
+        groups, total = IR_INDEX.groups(sigs)
+        return {"ok": True, "sigs": [f"{x:016x}" for x in sigs], "groups": groups, "total": total}
     if path == "/api/learn/save" and method == "POST":
         from touch_config import check_name
         name = check_name((body.get("name") or "").strip())
         commands = [{"name": c["name"], "raw": c["raw"], **({"nec": c["nec"]} if c.get("nec") else {})}
                     for c in body.get("commands") or [] if c.get("name") and c.get("raw")]
+        catalogue = body.get("catalogue")
+        if catalogue:
+            if not re.fullmatch(r"[^/]+/[^/]+", catalogue):
+                raise ValueError(tr("מכשיר לא תקין", "Not a valid device"))
+            f = learned_file(name)
+            if f.is_file() and not body.get("overwrite"):
+                return {"ok": False, "exists": True}
+            f.write_text(json.dumps({"name": name, "deviceType": int(body.get("deviceType") or 0), "catalogue": catalogue,
+                                     "brand": body.get("brand"), "learnedAt": datetime.datetime.now().isoformat(timespec="seconds")},
+                                    ensure_ascii=False, indent=1), encoding="utf-8")
+            return {"ok": True, "file": f.name}
         if not commands:
             raise ValueError(tr("לא נלמד אף כפתור", "No button was learned"))
         if len({c["name"] for c in commands}) != len(commands):
@@ -631,7 +673,7 @@ def api(method, path, body):
         present = {d["id"] for d in cfg.model()["devices"]}
         names = {d["name"] for d in cfg.model()["devices"]}
         learned = [{"key": f"learned:{d['name']}", "serial": "learned", "id": None, "name": d["name"], "type": None,
-                    "commandCount": len(d.get("commands", [])), "present": d["name"] in names, "learned": True}
+                    "commandCount": len(d.get("commands", [])) or None, "present": d["name"] in names, "learned": True}
                    for d in learned_devices()]
         return learned + [{k: e[k] for k in ("key", "serial", "id", "name", "type", "commandCount")} | {"present": e["id"] in present}
                           for e in library.devices(exclude_serial=STATE["serial"])]
@@ -645,6 +687,9 @@ def api(method, path, body):
             learned = next((d for d in learned_devices() if d["name"] == body["key"][len("learned:"):]), None)
             if not learned:
                 raise KeyError(tr("המכשיר שנלמד לא נמצא", "The learned device was not found"))
+            if learned.get("catalogue"):  # זוהה אוטומטית: המכשיר המלא מהקטלוג
+                slug, file = learned["catalogue"].split("/", 1)
+                return {"ok": True, "id": cfg.add_device(touch_catalogue.entry(cfg.data, slug, file, learned["name"]))}
             return {"ok": True, "id": cfg.add_device(touch_catalogue.entry_learned(cfg.data, learned))}
         elif op == "add_device":
             entry = next((e for e in library.devices(exclude_serial=STATE["serial"]) if e["key"] == body["key"]), None)

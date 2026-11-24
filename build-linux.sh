@@ -26,7 +26,7 @@ mkdir -p h650/lib
 cp .venv/lib/python3.12/site-packages/hidapi.libs/* h650/lib/
 cp h650/lib/libusb-1-*.so.* h650/lib/libusb-1.0.so.0
 .venv/bin/python -m PyInstaller --noconfirm --onefile --console --name HarmonyTouch \
-  --add-data "ui:ui" --add-data "h650/bin:h650/bin" --add-data "h650/fonts:h650/fonts" --add-data "h650/archive:h650/archive" \
+  --add-data "ui:ui" --add-data "h650/bin:h650/bin" --add-data "h650/fonts:h650/fonts" --add-data "h650/archive:h650/archive" --add-data "h650/irindex.bin:h650" --add-data "h650/ircodesets.json.gz:h650" \
   --add-data "h650/lib:h650/lib" --add-data "touch_functions.json:." --add-data "touch_device_template.json:." --add-data "licenses:licenses" \
   --add-data "vendor/dropbearmulti_musl:vendor" \
   --hidden-import hid app.py >/dev/null 2>build.log || { tail -20 build.log; exit 1; }
