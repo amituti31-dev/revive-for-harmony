@@ -171,12 +171,26 @@ def fetch():
     return {name: ssh(f"cat {remote_path(name)}") for name in FILES}
 
 
+class PushInterrupted(IOError):
+    """הכתיבה נעצרה לפני ההחלפה: השלט נשאר בדיוק עם ההגדרות הקודמות."""
+
+
 def push(files):
-    """כותב כל קובץ ל-.new ואז mv (אטומי), ומוודא md5 מול מה ששלחנו."""
-    ssh(f"mkdir -p {RESOURCES} /data/luadraws")  # בשלט שאופס התיקיות לא קיימות
-    for name, data in files.items():
-        path = remote_path(name)
-        ssh(f"cat > {path}.new && mv -f {path}.new {path}", data=data)
+    """שני שלבים, כדי שכבל שהתנתק באמצע לא ישאיר בשלט חצי הגדרות חדשות וחצי ישנות:
+    1. כל הקבצים נכתבים ל-<שם>.new ונבדקים (md5) — עד כאן השלט לא השתנה.
+    2. רק אם כולם הגיעו שלמים: החלפה של כולם בפקודה אחת (mv), ואימות של הקבצים הסופיים."""
+    try:
+        ssh(f"mkdir -p {RESOURCES} /data/luadraws")  # בשלט שאופס התיקיות לא קיימות
+        for name, data in files.items():
+            ssh(f"cat > {remote_path(name)}.new", data=data)
+        sums = ssh("md5sum " + " ".join(remote_path(n) + ".new" for n in files)).decode()
+    except Exception as e:
+        raise PushInterrupted(str(e)) from None
+    got = {path.rsplit("/", 1)[1][:-4]: digest for digest, path in (line.split() for line in sums.splitlines())}
+    bad = [n for n, d in files.items() if got.get(n) != hashlib.md5(d).hexdigest()]
+    if bad:
+        raise PushInterrupted(tr("קבצים שלא הגיעו שלמים: ", "Files that did not arrive whole: ") + ", ".join(bad))
+    ssh(" && ".join(f"mv -f {remote_path(n)}.new {remote_path(n)}" for n in files))
     sums = ssh("md5sum " + " ".join(remote_path(n) for n in files)).decode()
     got = {path.rsplit("/", 1)[1]: digest for digest, path in (line.split() for line in sums.splitlines())}
     bad = [n for n, d in files.items() if got.get(n) != hashlib.md5(d).hexdigest()]

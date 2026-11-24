@@ -229,6 +229,11 @@ def restore_touch(backup_id):
                     if p.is_file()), None)
     files["OrderedDeviceList.json"] = ordered.read_bytes() if ordered else json.dumps(
         [v["Device"]["Id-"] for v in json.loads(files["DeviceList.json"])["DevicesWithFeatures"]], separators=(",", ":")).encode()
+    # מה שיש בשלט עכשיו נשמר קודם (גיבוי "לפני כתיבה"), כך שגם שחזור אפשר לבטל; שלט שאופס — אין מה לשמור
+    try:
+        backup_before_write(st["serial"], TouchConfig(touch_link.fetch()))
+    except touch_link.EmptyRemote:
+        pass
     touch_link.push(files)
     raw = touch_link.fetch()
     touch_link.ensure_provisioned(_remote_id(raw))
@@ -643,6 +648,11 @@ def api(method, path, body):
         return classic_remove_many(body)
     if path == "/api/classic/save" and method == "POST":
         return classic_save()
+    if path == "/api/restore-list":
+        st = touch_link.status()
+        if st["mode"] != "program":
+            raise ValueError(tr("ה-Touch לא במצב תכנות", "The Touch is not in programming mode"))
+        return {"backups": restore_candidates(st["serial"])}
     if path == "/api/restore" and method == "POST":
         return restore_touch(body["id"])
     if path == "/api/touch-blank" and method == "POST":
@@ -728,7 +738,14 @@ def api(method, path, body):
             raise ValueError(tr("השלט שמחובר עכשיו הוא לא השלט שממנו נקראו ההגדרות",
                                 "The remote connected now is not the one the settings were read from"))
         where = backup_before_write(STATE["serial"], cfg)
-        touch_link.push(files)
+        try:
+            touch_link.push(files)
+        except touch_link.PushInterrupted as e:
+            raise ValueError(tr("השמירה ל-Touch נקטעה (אולי הכבל התנתק). השלט נשאר בדיוק עם ההגדרות הקודמות, והשינויים שלך עדיין "
+                                "בתוכנה: חבר אותו, \"כניסה למצב תכנות\", ואז \"שמור לשלט\" שוב. ",
+                                "Saving to the Touch was cut off (the cable may have come out). The remote kept exactly its previous "
+                                "settings, and your changes are still in the program: connect it, \"Enter programming mode\", then "
+                                "\"Save to the remote\" again. ") + tr(f"(פרטים טכניים: {e})", f"(Technical details: {e})")) from None
         cfg.commit()
         undo_clear("touch")  # מה שנשמר בשלט הוא הבסיס החדש
         return {"ok": True, "written": sorted(files), "backup": str(where)}

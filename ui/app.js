@@ -144,7 +144,7 @@ function showStatus(st) {
     li.className = i < order.indexOf(current) ? 'done' : li.dataset.step === current ? 'current' : '';
   });
   $('btn-load-650').hidden = st.mode !== 'classic' || !!classic;
-  $('btn-restore-650').hidden = st.mode !== 'classic';
+  $('btn-restore-650').hidden = st.mode !== 'classic' && st.mode !== 'program';
   if (st.mode !== 'program' && model) {
     model = null;
     render();
@@ -999,7 +999,7 @@ $('btn-program').addEventListener('click', () => run(L('מעביר את השלט
   await call('/api/program-mode', {});
   toast(L('השלט מאתחל למצב תכנות. זה לוקח כ-15 שניות.', 'The remote is restarting into programming mode. This takes about 15 seconds.'));
 }));
-function openRestore(backups) {
+function openRestore(backups, empty = true) {
   $('restore-list').innerHTML = backups.length ? backups.map((b) => `
     <div class="lib-item">
       <span class="ico">🗂️</span>
@@ -1010,14 +1010,15 @@ function openRestore(backups) {
     </div>`).join('')
     : `<p class="muted">${L('אין במחשב גיבוי של השלט הזה עם הגדרות. אפשר לסנכרן אותו מחדש בשירות של Logitech, אם הוא עוד פועל, או לחכות לגרסה שתדע לבנות הגדרות מאפס.',
       'There is no backup of this remote with settings on this computer. You can sync it again through Logitech\'s service if that still works, or wait for a version that can build settings from scratch.')}</p>`;
-  $('restore-list').insertAdjacentHTML('beforeend', `
+  // "להתחיל מאפס" מוחק הכול — רק לשלט שאופס, לא לשלט עם הגדרות
+  if (empty) $('restore-list').insertAdjacentHTML('beforeend', `
     <div class="lib-item">
       <span class="ico">✨</span>
       <div class="info"><b>${L('להתחיל מאפס', 'Start from scratch')}</b>
         <span>${L('הגדרות ריקות — ואז מוסיפים מכשירים מהקטלוג ויוצרים פעילויות.', 'Empty settings — then add devices from the catalogue and create activities.')}</span></div>
       <button class="btn" id="restore-blank">${L('התחל מאפס', 'Start empty')}</button>
     </div>`);
-  $('restore-blank').addEventListener('click', () => {
+  if (empty) $('restore-blank').addEventListener('click', () => {
     $('restore-dialog').close();
     run(L('מכין הגדרות ריקות בשלט…', 'Setting up empty settings on the remote…'), async () => {
       await call('/api/touch-blank', {});
@@ -1028,6 +1029,11 @@ function openRestore(backups) {
     });
   });
   $('restore-list').querySelectorAll('[data-restore]').forEach((b) => b.addEventListener('click', () => {
+    if (!empty) {
+      const unsaved = model && model.changes.length ? L(`\n\nיש ${model.changes.length} שינויים שלא נשמרו — הם יימחקו.`, `\n\nThere are ${model.changes.length} unsaved changes — they will be lost.`) : '';
+      if (!confirm(L('להחליף את ההגדרות שבשלט בגיבוי הזה?\n\nמה שיש בשלט עכשיו יישמר קודם כגיבוי, כך שאפשר לחזור אליו.',
+        'Replace the remote\'s settings with this backup?\n\nWhat the remote holds now is backed up first, so you can go back to it.') + unsaved)) return;
+    }
     $('restore-dialog').close();
     run(L('משחזר את ההגדרות לשלט…', 'Restoring the settings to the remote…'), async () => {
       await call('/api/restore', { id: b.dataset.restore });
@@ -1384,7 +1390,16 @@ function backupTime(t) {
   const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(t);
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : t;
 }
-$('btn-restore-650').addEventListener('click', () => run(L('טוען גיבויים…', 'Loading backups…'), async () => {
+$('btn-restore-650').addEventListener('click', () => {
+  if (lastStatus && lastStatus.mode === 'program') {
+    return run(L('טוען גיבויים…', 'Loading backups…'), async () => {
+      const r = await call('/api/restore-list');
+      openRestore(r.backups, false);
+    });
+  }
+  restore650();
+});
+const restore650 = () => run(L('טוען גיבויים…', 'Loading backups…'), async () => {
   const list = await call('/api/classic/backups');
   $('r650-list').innerHTML = list.length ? list.map((b) => `
     <div class="lib-item"><div class="info"><b>${esc(backupTime(b.time))}</b>
@@ -1406,7 +1421,7 @@ $('btn-restore-650').addEventListener('click', () => run(L('טוען גיבוי�
     });
   }));
   $('r650-dialog').showModal();
-}));
+});
 $('r650-close').addEventListener('click', () => $('r650-dialog').close());
 
 // סגירת הלשונית עם שינויים שלא נשמרו: הדפדפן שואל (התוכנה עצמה שומרת אותם עד שהיא נסגרת, אבל לא אחרי)
