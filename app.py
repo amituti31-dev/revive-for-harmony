@@ -421,6 +421,9 @@ def learned_devices():
     return out
 
 
+LEARN_CANCEL = threading.Event()  # "דלג"/"סיום" בלימוד ברצף: עוצר האזנה שכבר רצה (מחוץ ל-LOCK)
+
+
 def learn_api(method, path, body):
     if path == "/api/learn/list":
         return [{"name": d["name"], "deviceType": d.get("deviceType", 0),
@@ -430,7 +433,10 @@ def learn_api(method, path, body):
         if touch_link.status().get("mode") != "normal":
             raise ValueError(tr("כדי ללמד, ה-Touch צריך להיות מחובר במצב רגיל (לא במצב תכנות).",
                                 "To learn, the Touch has to be connected in normal mode (not programming mode)."))
-        code = touch_learn.capture(timeout=float(body.get("timeout") or 15))
+        LEARN_CANCEL.clear()
+        code = touch_learn.capture(timeout=float(body.get("timeout") or 15), cancel=LEARN_CANCEL)
+        if code and code.get("cancelled"):
+            return {"ok": False, "cancelled": True}
         if not code:
             raise ValueError(tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ לחיצה ארוכה, שנייה.",
                                 "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press for about a second."))
@@ -674,6 +680,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        if path == "/api/learn/cancel" and method == "POST":
+            LEARN_CANCEL.set()  # בלי LOCK: ההאזנה שצריך לעצור מחזיקה אותו
+            return self._send(200, {"ok": True})
         try:
             with LOCK:
                 return self._send(200, api(method, path, body))

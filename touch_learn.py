@@ -139,8 +139,9 @@ def decode(reports):
     return dict(best[0], agree=len(best), seen=len(found))
 
 
-def capture(timeout=15.0, open_device=None):
-    """מקשיב עד שנקלט קוד שלם (או עד timeout). ה-Touch חייב להיות במצב רגיל. מחזיר decode() או None."""
+def capture(timeout=15.0, open_device=None, cancel=None):
+    """מקשיב עד שנקלט קוד שלם (או עד timeout, או עד ש-cancel — threading.Event — נדלק). ה-Touch חייב להיות במצב רגיל.
+    מחזיר decode(), None כשלא נקלט כלום, או {"cancelled": True}."""
     from vendor.harmony_hid import ELITE_PID, HarmonyHid, build_primary_frames, encode_param_byte
     h = open_device() if open_device else HarmonyHid(ELITE_PID)
     if not open_device and not h.open():
@@ -152,11 +153,13 @@ def capture(timeout=15.0, open_device=None):
         end = time.time() + timeout
         heard_at = None
         while time.time() < end:
+            if cancel is not None and cancel.is_set():
+                return {"cancelled": True}
             frame = build_primary_frames(0x04, h._next_seq(), [encode_param_byte(handle), encode_param_byte(16)])[0]
             if not h.dev.write_report(frame):
                 break
             stop = time.time() + 1.0
-            while time.time() < stop:
+            while time.time() < stop and not (cancel is not None and cancel.is_set()):
                 rep = h.dev.read_report(200)
                 if not rep:
                     continue

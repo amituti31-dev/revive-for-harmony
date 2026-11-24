@@ -137,6 +137,17 @@
       <label><span data-en="Device name (English letters)">שם המכשיר (באותיות אנגליות)</span><input id="learn-name" class="search" maxlength="20" dir="ltr" placeholder="Projector"></label>
       <label><span data-en="Type">סוג</span><select id="learn-type"></select></label>
     </div>
+    <div class="learn-seq-start"><button class="btn primary" id="learn-seq" data-en="▶ Learn in sequence">▶ לימוד ברצף</button>
+      <span class="muted small" data-en="Goes through the buttons one after another: press each one on the original remote when it is shown.">עובר על הכפתורים אחד אחרי השני: לוחצים על כל אחד בשלט המקורי כשהוא מופיע.</span></div>
+    <div id="learn-seq-panel" class="learn-seq" hidden>
+      <div class="muted small" id="learn-seq-progress"></div>
+      <div class="learn-seq-now"><span data-en="Press now:">לחץ עכשיו:</span> <b id="learn-seq-name"></b></div>
+      <div class="muted small" id="learn-seq-last"></div>
+      <div class="learn-seq-actions">
+        <button class="btn ghost" id="learn-seq-skip" data-en="Skip (no such button)">דלג (אין כפתור כזה)</button>
+        <button class="btn" id="learn-seq-stop" data-en="Finish">סיום</button>
+      </div>
+    </div>
     <div id="learn-buttons"></div>
     <div class="learn-custom">
       <input id="learn-custom" class="search" maxlength="24" dir="ltr" placeholder="Netflix" aria-label="שם של כפתור אחר" data-en-aria="Another button's name">

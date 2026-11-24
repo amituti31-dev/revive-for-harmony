@@ -1137,6 +1137,7 @@ const LEARN_TYPES = () => [[1, L('טלוויזיה', 'TV')], [5, L('רסיבר /
   [63, L('נגן מדיה', 'Media player')], [9, L('קונסולת משחקים', 'Game console')], [0, L('אחר', 'Other')]];
 let learnCodes = {};
 let learnExtra = [];
+let learnSeq = null;
 
 function learnedText(c) {
   const what = c.nec ? `NEC ${c.nec.address}·${c.nec.command}` : L(`${c.count} הבהובים`, `${c.count} flashes`);
@@ -1149,7 +1150,7 @@ function renderLearn() {
     const c = learnCodes[name];
     return `<div class="learn-row${c ? ' done' : ''}"><span class="name">${esc(cmdLabel(name))}</span>
       <span class="got">${c ? esc(learnedText(c)) : ''}</span>
-      <button class="btn ghost" data-learn="${esc(name)}">${c ? L('שוב', 'Again') : L('למד', 'Learn')}</button></div>`;
+      <button class="btn ghost" data-learn="${esc(name)}"${learnSeq ? ' disabled' : ''}>${c ? L('שוב', 'Again') : L('למד', 'Learn')}</button></div>`;
   };
   const groups = LEARN_GROUPS();
   if (learnExtra.length) groups.push([L('כפתורים נוספים', 'More buttons'), learnExtra]);
@@ -1158,7 +1159,7 @@ function renderLearn() {
   $('learn-buttons').querySelectorAll('[data-learn]').forEach((b) => b.addEventListener('click', () => learnOne(b.dataset.learn)));
   const n = Object.keys(learnCodes).length;
   $('learn-count').textContent = n ? plural(n, 'כפתורים נלמדו', 'button learned', 'buttons learned') : '';
-  $('learn-save').disabled = !n;
+  $('learn-save').disabled = !n || !!learnSeq;
 }
 
 function learnOne(name) {
@@ -1182,7 +1183,60 @@ function openLearn() {
 }
 
 $('btn-learn').addEventListener('click', openLearn);
-$('learn-close').addEventListener('click', () => $('learn-dialog').close());
+$('learn-close').addEventListener('click', () => { stopSequence(); $('learn-dialog').close(); });
+$('learn-dialog').addEventListener('close', stopSequence);
+
+// לימוד ברצף: האזנה לכפתור, ומיד אחריה לבא בתור; "דלג" ו"סיום" עוצרים את ההאזנה שרצה (/api/learn/cancel)
+function stopSequence() {
+  if (!learnSeq) return;
+  learnSeq.action = 'stop';
+  call('/api/learn/cancel', {}).catch(() => {});
+}
+async function runSequence() {
+  const order = [...LEARN_GROUPS().flatMap(([, names]) => names), ...learnExtra].filter((n) => !learnCodes[n]);
+  if (!order.length) return toast(L('כל הכפתורים כבר נלמדו', 'Every button is learned already'));
+  learnSeq = { order, i: 0, action: null, learned: 0 };
+  $('learn-seq-panel').hidden = false;
+  $('learn-seq-panel').classList.remove('ok');
+  $('learn-seq-last').textContent = L('כוון את השלט המקורי אל הקצה של ה-Touch, 2-5 ס"מ.', 'Aim the original remote at the end of the Touch, 2-5 cm away.');
+  for (const b of ['learn-seq', 'learn-save', 'learn-custom-add']) $(b).disabled = true;
+  while (learnSeq && learnSeq.i < learnSeq.order.length) {
+    const name = learnSeq.order[learnSeq.i];
+    $('learn-seq-progress').textContent = L(`כפתור ${learnSeq.i + 1} מתוך ${learnSeq.order.length}`, `Button ${learnSeq.i + 1} of ${learnSeq.order.length}`);
+    $('learn-seq-name').textContent = cmdLabel(name);
+    let r;
+    try { r = await call('/api/learn/capture', { timeout: 20 }); } catch (e) { r = { error: e.message }; }
+    if (!learnSeq || learnSeq.action === 'stop') break;
+    if (r.ok && learnSeq.action !== 'skip') {
+      learnCodes[name] = r.code;
+      learnSeq.learned += 1;
+      $('learn-seq-last').textContent = `${cmdLabel(name)}: ${learnedText(r.code)}`;
+      $('learn-seq-panel').classList.add('ok');
+      renderLearn();
+      $('learn-seq-name').textContent = L('שחרר את הכפתור…', 'Let go of the button…');
+      await new Promise((ok) => setTimeout(ok, 1000));  // שסוף הלחיצה לא ייקלט ככפתור הבא
+      $('learn-seq-panel').classList.remove('ok');
+    } else {
+      $('learn-seq-last').textContent = learnSeq.action === 'skip' || r.cancelled
+        ? L(`דילגת על "${cmdLabel(name)}"`, `Skipped "${cmdLabel(name)}"`)
+        : L(`"${cmdLabel(name)}" לא נקלט — דילגתי. אפשר ללמד אותו אחר כך ברשימה.`, `"${cmdLabel(name)}" was not picked up — skipped. You can learn it later from the list.`);
+    }
+    if (learnSeq) { learnSeq.action = null; learnSeq.i += 1; }
+  }
+  const learned = learnSeq ? learnSeq.learned : 0;
+  learnSeq = null;
+  $('learn-seq-panel').hidden = true;
+  for (const b of ['learn-seq', 'learn-custom-add']) $(b).disabled = false;
+  renderLearn();
+  if (learned) toast(L(`נלמדו ${learned} כפתורים ברצף. אפשר לשמור את המכשיר.`, `${learned} buttons learned in sequence. You can save the device.`));
+}
+$('learn-seq').addEventListener('click', runSequence);
+$('learn-seq-skip').addEventListener('click', () => {
+  if (!learnSeq) return;
+  learnSeq.action = 'skip';
+  call('/api/learn/cancel', {}).catch(() => {});
+});
+$('learn-seq-stop').addEventListener('click', stopSequence);
 $('learn-custom-add').addEventListener('click', () => {
   const name = $('learn-custom').value.trim().replace(/\s+/g, '');
   if (!/^[A-Za-z0-9+-]{1,24}$/.test(name)) return toast(L('שם הכפתור באותיות אנגליות וספרות, בלי רווחים', 'The button name in English letters and digits, without spaces'), true);
