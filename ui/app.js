@@ -141,6 +141,7 @@ function showStatus(st) {
     li.className = i < order.indexOf(current) ? 'done' : li.dataset.step === current ? 'current' : '';
   });
   $('btn-load-650').hidden = st.mode !== 'classic' || !!classic;
+  $('btn-restore-650').hidden = st.mode !== 'classic';
   if (st.mode !== 'program' && model) {
     model = null;
     render();
@@ -277,7 +278,10 @@ function renderClassic() {
   $('intro').hidden = on || !!model;
   $('sidebar').hidden = !on && !model;
   $('panel').hidden = !on && !model;
-  if (!on) return;
+  if (!on) {
+    if (!model) $('changes-bar').hidden = true;
+    return;
+  }
   $('changes-bar').hidden = true;
   classicSel ||= { kind: 'device', i: 0 };
   const item = (kind, i, icon, name, meta) => pickItem(`${kind}:${i}`, classicSel.kind === kind && classicSel.i === i,
@@ -299,7 +303,9 @@ function renderClassic() {
   if ($('btn-classic-act')) $('btn-classic-act').addEventListener('click', () => openActivityDialog('classic'));
 
   // סרגל השינויים משותף לשני סוגי השלטים; כאן הוא של ה-650
-  $('changes-bar').hidden = !classic.changes;
+  $('changes-bar').hidden = !classic.changes && !classic.undo;
+  $('btn-undo').hidden = !classic.undo;
+  $('btn-discard').hidden = $('btn-save').hidden = !classic.changes;
   $('changes-count').textContent = classic.changes;
   $('changes').innerHTML = (classic.added || []).map((a) => `<li>${esc(a)}</li>`).join('')
     + (classic.changes > (classic.added || []).length ? `<li>${L('כפתורים שהשתנו מסומנים בצהוב', 'Changed buttons are marked in yellow')}</li>` : '');
@@ -524,7 +530,8 @@ function render() {
   $('intro').hidden = loaded;
   $('sidebar').hidden = !loaded;
   $('panel').hidden = !loaded;
-  $('changes-bar').hidden = !loaded || model.changes.length === 0;
+  $('changes-bar').hidden = !loaded || (model.changes.length === 0 && !model.undo);
+  if (loaded) { $('btn-undo').hidden = !model.undo; $('btn-discard').hidden = $('btn-save').hidden = !model.changes.length; }
   if (!loaded) return;
   $('changes-count').textContent = model.changes.length;
   $('changes').innerHTML = model.changes.map((c) => `<li>${esc(c)}</li>`).join('');
@@ -1036,7 +1043,41 @@ $('btn-save').addEventListener('click', () => {
       'Saved to the remote, and a backup was kept on this computer. For the remote to load the changes, click "Back to normal mode".'));
   });
 });
-$('btn-discard').addEventListener('click', () => run(L('מבטל…', 'Discarding…'), async () => {
+// ביטול הפעולה האחרונה: השרת שומר עותק לפני כל שינוי (app.UNDO)
+function undoLast() {
+  if ($('btn-undo').hidden || $('changes-bar').hidden) return;
+  run(L('מבטל את הפעולה האחרונה…', 'Undoing the last action…'), async () => {
+    if (classic) {
+      await call('/api/undo', { kind: 'classic' });
+      classic = await call('/api/classic/model');
+      if (classicSel && classicSel.kind === 'activity' && !classic.activities[classicSel.i]) classicSel = { kind: 'device', i: 0 };
+      if (classicSel && classicSel.kind === 'device' && !classic.devices[classicSel.i]) classicSel = { kind: 'device', i: 0 };
+      renderClassic();
+    } else {
+      await call('/api/undo', { kind: 'touch' });
+      model = await call('/api/model');
+      const exists = selected && (selected.kind === 'activity' ? model.activities : model.devices).some((x) => x.id === selected.id);
+      if (!exists) selected = null;
+      render();
+    }
+    toast(L('הפעולה האחרונה בוטלה.', 'The last action was undone.'));
+  });
+}
+$('btn-undo').addEventListener('click', undoLast);
+document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing && !document.querySelector('dialog[open]')) {
+    e.preventDefault();
+    undoLast();
+  }
+});
+$('btn-discard').addEventListener('click', () => {
+  const n = classic ? classic.changes : model.changes.length;
+  if (!confirm(L(`לבטל את כל ${n === 1 ? 'השינוי' : n + ' השינויים'} שלא נשמרו?\n\nהשלט עצמו לא משתנה. רק העבודה בתוכנה מאז השמירה האחרונה תימחק, ואי אפשר להחזיר אותה.`,
+    `Discard all ${n === 1 ? 'the change' : n + ' changes'} not saved yet?\n\nThe remote itself does not change. Only the work in the program since the last save is lost, and it cannot be brought back.`))) return;
+  discardAll();
+});
+const discardAll = () => run(L('מבטל…', 'Discarding…'), async () => {
   if (classic) {
     await call('/api/classic/edit', { discard: true });
     classic = await call('/api/classic/model');
@@ -1044,7 +1085,7 @@ $('btn-discard').addEventListener('click', () => run(L('מבטל…', 'Discardin
   }
   await call('/api/edit', { op: 'discard' });
   await reload();
-}));
+});
 
 // --- שפה ---
 $('btn-lang').addEventListener('click', async () => {
@@ -1138,6 +1179,8 @@ const LEARN_TYPES = () => [[1, L('טלוויזיה', 'TV')], [5, L('רסיבר /
 let learnCodes = {};
 let learnExtra = [];
 let learnSeq = null;
+let learnDirty = false;   // נלמדו כפתורים שעוד לא נשמרו
+let learnEditing = null;  // שם מכשיר שנלמד קודם ונפתח להמשך
 
 function learnedText(c) {
   const what = c.nec ? `NEC ${c.nec.address}·${c.nec.command}` : L(`${c.count} הבהובים`, `${c.count} flashes`);
@@ -1166,14 +1209,51 @@ function learnOne(name) {
   run(L(`מקשיב… לחץ עכשיו על "${cmdLabel(name)}" בשלט המקורי, מכוון אל הקצה של ה-Touch (לחיצה של שנייה)`,
     `Listening… press "${cmdLabel(name)}" on the original remote now, aimed at the end of the Touch (about a second)`), async () => {
     const r = await call('/api/learn/capture', { timeout: 15 });
+    if (!r.ok) return toast(r.error || L('לא נקלט קוד', 'No code was picked up'), true);
     learnCodes[name] = r.code;
+    learnDirty = true;
     renderLearn();
   });
+}
+
+async function renderLearnExisting() {
+  let list = [];
+  try { list = await call('/api/learn/list'); } catch (e) { /* בלי רשימה — אפשר עדיין ללמד */ }
+  $('learn-existing').className = list.length ? 'learn-existing' : '';
+  $('learn-existing').innerHTML = list.length ? `<h4>${L('מכשירים שכבר למדת', 'Devices you already learned')}</h4>` + list.map((d) => `
+    <div class="item"><b dir="ltr">${esc(d.name)}</b><span class="muted small">${plural(d.commands.length, 'כפתורים', 'button', 'buttons')}</span>
+      <button class="btn ghost" data-learn-open="${esc(d.name)}">${L('המשך / הוסף כפתורים', 'Continue / add buttons')}</button>
+      <button class="btn ghost danger" data-learn-del="${esc(d.name)}">${L('מחק', 'Delete')}</button></div>`).join('') : '';
+  $('learn-existing').querySelectorAll('[data-learn-open]').forEach((b) => b.addEventListener('click', () => run(L('טוען…', 'Loading…'), async () => {
+    if (learnDirty && !confirm(L('הכפתורים שלמדת עכשיו עוד לא נשמרו. לפתוח מכשיר אחר ולוותר עליהם?', 'The buttons you just learned are not saved. Open another device and drop them?'))) return;
+    const d = await call('/api/learn/get', { name: b.dataset.learnOpen });
+    learnCodes = Object.fromEntries(d.commands.map((c) => [c.name, { raw: c.raw, nec: c.nec || null, count: (c.raw.match(/P/g) || []).length, agree: 0 }]));
+    const known = new Set(LEARN_GROUPS().flatMap(([, n]) => n));
+    learnExtra = d.commands.map((c) => c.name).filter((n) => !known.has(n));
+    learnEditing = d.name;
+    learnDirty = false;
+    $('learn-name').value = d.name;
+    $('learn-type').value = String(d.deviceType || 0);
+    renderLearn();
+  })));
+  $('learn-existing').querySelectorAll('[data-learn-del]').forEach((b) => b.addEventListener('click', () => {
+    const name = b.dataset.learnDel;
+    if (!confirm(L(`למחוק מהמחשב את המכשיר שלמדת "${name}"?\n\nזה לא מוחק אותו מהשלט, אם כבר הוספת אותו.`,
+      `Delete the learned device "${name}" from this computer?\n\nThis does not remove it from the remote, if you already added it there.`))) return;
+    run(L('מוחק…', 'Deleting…'), async () => {
+      await call('/api/learn/delete', { name });
+      if (learnEditing === name) learnEditing = null;
+      await renderLearnExisting();
+    });
+  }));
 }
 
 function openLearn() {
   learnCodes = {};
   learnExtra = [];
+  learnDirty = false;
+  learnEditing = null;
+  renderLearnExisting();
   $('learn-name').value = '';
   $('learn-custom').value = '';
   $('learn-type').innerHTML = LEARN_TYPES().map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('');
@@ -1183,7 +1263,11 @@ function openLearn() {
 }
 
 $('btn-learn').addEventListener('click', openLearn);
-$('learn-close').addEventListener('click', () => { stopSequence(); $('learn-dialog').close(); });
+function learnMayClose() {
+  return !learnDirty || confirm(L('הכפתורים שלמדת עוד לא נשמרו. לסגור בלי לשמור?', 'The buttons you learned are not saved. Close without saving?'));
+}
+$('learn-close').addEventListener('click', () => { if (!learnMayClose()) return; stopSequence(); learnDirty = false; $('learn-dialog').close(); });
+$('learn-dialog').addEventListener('cancel', (e) => { if (!learnMayClose()) e.preventDefault(); else { stopSequence(); learnDirty = false; } });
 $('learn-dialog').addEventListener('close', stopSequence);
 
 // לימוד ברצף: האזנה לכפתור, ומיד אחריה לבא בתור; "דלג" ו"סיום" עוצרים את ההאזנה שרצה (/api/learn/cancel)
@@ -1207,8 +1291,15 @@ async function runSequence() {
     let r;
     try { r = await call('/api/learn/capture', { timeout: 20 }); } catch (e) { r = { error: e.message }; }
     if (!learnSeq || learnSeq.action === 'stop') break;
+    if (r.error && !r.nothing) {
+      // תקלה אמיתית (ה-Touch התנתק או עבר למצב תכנות): עוצרים ומסבירים, במקום לדלג על כל הכפתורים
+      learnSeq = null;
+      alert(L(`הלימוד ברצף נעצר: ${r.error}`, `Learning in sequence stopped: ${r.error}`));
+      break;
+    }
     if (r.ok && learnSeq.action !== 'skip') {
       learnCodes[name] = r.code;
+      learnDirty = true;
       learnSeq.learned += 1;
       $('learn-seq-last').textContent = `${cmdLabel(name)}: ${learnedText(r.code)}`;
       $('learn-seq-panel').classList.add('ok');
@@ -1249,12 +1340,53 @@ $('learn-save').addEventListener('click', () => {
   const name = $('learn-name').value.trim();
   if (!name) { $('learn-name').focus(); return toast(L('צריך שם למכשיר', 'The device needs a name'), true); }
   run(L('שומר…', 'Saving…'), async () => {
-    await call('/api/learn/save', {
-      name, deviceType: Number($('learn-type').value),
-      commands: Object.entries(learnCodes).map(([n, c]) => ({ name: n, raw: c.raw, nec: c.nec })),
-    });
+    const body = { name, deviceType: Number($('learn-type').value), overwrite: learnEditing === name,
+      commands: Object.entries(learnCodes).map(([n, c]) => ({ name: n, raw: c.raw, nec: c.nec })) };
+    let r = await call('/api/learn/save', body);
+    if (r.exists) {
+      if (!confirm(L(`כבר שמרת מכשיר בשם "${name}". להחליף אותו במה שלמדת עכשיו?\n\n(כדי להוסיף לו כפתורים בלי למחוק את הקודמים: "המשך / הוסף כפתורים" למעלה.)`,
+        `A device called "${name}" is already saved. Replace it with what you just learned?\n\n(To add buttons to it without losing the old ones: "Continue / add buttons" above.)`))) return;
+      r = await call('/api/learn/save', { ...body, overwrite: true });
+    }
+    learnDirty = false;
     $('learn-dialog').close();
     alert(L(`המכשיר "${name}" נשמר במחשב.\n\nכדי להוסיף אותו לשלט: "כניסה למצב תכנות" ← "קרא הגדרות מהשלט" ← "+ הוסף מכשיר", והוא יופיע שם תחת "מכשירים שלמדת".`,
       `The device "${name}" is saved on this computer.\n\nTo add it to the remote: "Enter programming mode" → "Read settings from the remote" → "+ Add device", where it appears under "Devices you learned".`));
   });
+});
+
+// --- שחזור גיבוי ל-650: כל קריאה וכל כתיבה שמרו עותק; גם כשקריאת ההגדרות נכשלת (אחרי כתיבה שנקטעה) ---
+function backupTime(t) {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(t);
+  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : t;
+}
+$('btn-restore-650').addEventListener('click', () => run(L('טוען גיבויים…', 'Loading backups…'), async () => {
+  const list = await call('/api/classic/backups');
+  $('r650-list').innerHTML = list.length ? list.map((b) => `
+    <div class="lib-item"><div class="info"><b>${esc(backupTime(b.time))}</b>
+      <span>${b.kind === 'read' ? L('נקרא מהשלט', 'Read from the remote') : L('מה שהיה בשלט לפני כתיבה', 'What the remote held before a write')}</span></div>
+      <button class="btn" data-r650="${esc(b.id)}" data-time="${esc(backupTime(b.time))}">${L('שחזר', 'Restore')}</button></div>`).join('')
+    : `<p class="muted">${L('אין גיבויים של 650 במחשב הזה.', 'There are no 650 backups on this computer.')}</p>`;
+  $('r650-list').querySelectorAll('[data-r650]').forEach((b) => b.addEventListener('click', () => {
+    const unsaved = classic && classic.changes ? L(`\n\nיש ${classic.changes} שינויים שלא נשמרו — הם יימחקו.`, `\n\nThere are ${classic.changes} unsaved changes — they will be lost.`) : '';
+    if (!confirm(L(`לשחזר ל-650 את הגיבוי מ-${b.dataset.time}?\n\nזה לוקח עד כ-10 דקות. אל תנתק את השלט בזמן הכתיבה. מה שיש בשלט עכשיו יישמר קודם.`,
+      `Restore the backup from ${b.dataset.time} to the 650?\n\nThis takes up to about 10 minutes. Do not unplug the remote while it writes. What is on the remote now is kept first.`) + unsaved)) return;
+    $('r650-dialog').close();
+    run(L('משחזר ל-650 (עד כ-10 דקות, אל תנתק)…', 'Restoring to the 650 (up to about 10 minutes, do not unplug)…'), async () => {
+      await call('/api/classic/restore', { id: b.dataset.r650 });
+      classic = null;
+      classicSel = null;
+      renderClassic();
+      alert(L('הגיבוי נכתב ל-650 ואומת.\n\nעכשיו: נתק את הכבל, הוצא את הסוללות והחזר אותן — רק אז השלט יטען אותו.',
+        'The backup was written to the 650 and verified.\n\nNow: unplug the cable, take the batteries out and put them back — only then does the remote load it.'));
+    });
+  }));
+  $('r650-dialog').showModal();
+}));
+$('r650-close').addEventListener('click', () => $('r650-dialog').close());
+
+// סגירת הלשונית עם שינויים שלא נשמרו: הדפדפן שואל (התוכנה עצמה שומרת אותם עד שהיא נסגרת, אבל לא אחרי)
+window.addEventListener('beforeunload', (e) => {
+  const pending = (classic && classic.changes) || (model && model.changes && model.changes.length);
+  if (pending) { e.preventDefault(); e.returnValue = ''; }
 });

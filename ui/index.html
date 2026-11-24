@@ -20,6 +20,7 @@
     <button id="btn-program" class="btn primary" hidden data-en="Enter programming mode">כניסה למצב תכנות</button>
     <button id="btn-load" class="btn primary" hidden data-en="Read settings from the remote">קרא הגדרות מהשלט</button>
     <button id="btn-load-650" class="btn primary" hidden data-en="Read the 650's settings">קרא הגדרות מה-650</button>
+    <button id="btn-restore-650" class="btn ghost" hidden data-en="Restore a backup…">שחזור גיבוי…</button>
     <button id="btn-normal" class="btn ghost" hidden data-en="Back to normal mode">החזר למצב רגיל</button>
     <button id="btn-learn" class="btn ghost" hidden data-en="Learn a device…">למד מכשיר…</button>
     <button id="btn-lang" class="btn ghost" title="Language / שפה">English</button>
@@ -83,7 +84,8 @@
     </div>
   </div>
   <div class="changes-actions">
-    <button id="btn-discard" class="btn ghost" data-en="Discard changes">בטל שינויים</button>
+    <button id="btn-undo" class="btn ghost" title="Ctrl+Z" data-en="↶ Undo">↶ בטל פעולה</button>
+    <button id="btn-discard" class="btn ghost" data-en="Discard all">בטל הכול</button>
     <button id="btn-save" class="btn primary" data-en="Save to the remote">שמור לשלט</button>
   </div>
 </footer>
@@ -124,6 +126,17 @@
   <div id="about-body" class="about-body" dir="auto"></div>
 </dialog>
 
+<dialog id="r650-dialog" class="dialog">
+  <div class="dialog-head">
+    <div>
+      <h2 data-en="Restore a backup to the 650">שחזור גיבוי ל-650</h2>
+      <p class="muted small" data-en="Every time the program reads the 650 or writes to it, it keeps a copy of what was on it. Choose one to put back on the remote — for example after a write that went wrong. What is on the remote now is backed up first, so this too can be undone.">בכל פעם שהתוכנה קוראת את ה-650 או כותבת אליו, היא שומרת עותק של מה שהיה בו. בחר עותק להחזיר לשלט — למשל אחרי כתיבה שלא הצליחה. מה שיש בשלט עכשיו נשמר קודם, כך שגם את זה אפשר לבטל.</p>
+    </div>
+    <button class="btn ghost icon-btn" id="r650-close" aria-label="סגור" data-en-aria="Close">✕</button>
+  </div>
+  <div class="act-form"><div id="r650-list"></div></div>
+</dialog>
+
 <dialog id="learn-dialog" class="dialog">
   <div class="dialog-head">
     <div>
@@ -133,6 +146,7 @@
     <button class="btn ghost icon-btn" id="learn-close" aria-label="סגור" data-en-aria="Close">✕</button>
   </div>
   <div class="act-form">
+    <div id="learn-existing"></div>
     <div class="learn-top">
       <label><span data-en="Device name (English letters)">שם המכשיר (באותיות אנגליות)</span><input id="learn-name" class="search" maxlength="20" dir="ltr" placeholder="Projector"></label>
       <label><span data-en="Type">סוג</span><select id="learn-type"></select></label>

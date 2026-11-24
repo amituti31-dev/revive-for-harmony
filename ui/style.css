@@ -283,3 +283,6 @@ body {
 .learn-seq-now b { color: var(--accent); }
 .learn-seq.ok { background: rgba(46, 157, 91, .18); }
 .learn-seq-actions { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
+.learn-existing { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.learn-existing .item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.learn-existing .item b { flex: 1; }

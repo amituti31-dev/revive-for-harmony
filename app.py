@@ -2,6 +2,7 @@
 
 שימוש:  .venv\\Scripts\\python app.py
 """
+import copy
 import datetime
 import http.server
 import json
@@ -66,6 +67,7 @@ def backup_before_write(serial, cfg):
 
 
 def classic_reset(config):
+    undo_clear("classic")
     STATE.update(classic=h650.decode(config), classic_config=config, classic_work=config,
                  classic_edits={}, classic_added=[])
 
@@ -89,6 +91,7 @@ def classic_view():
     edits = STATE["classic_edits"]
     view = h650.model(STATE["classic"], {k: v[:2] for k, v in edits.items()}, classic_uses())
     view["changes"] = len(edits) + len(STATE["classic_added"])
+    view["undo"] = undo_count("classic")
     view["added"] = STATE["classic_added"]
     return view
 
@@ -226,6 +229,7 @@ def restore_touch(backup_id):
     raw = touch_link.fetch()
     touch_link.ensure_provisioned(_remote_id(raw))
     STATE["config"] = TouchConfig(raw)
+    undo_clear("touch")
     STATE["serial"] = st["serial"]
     library.snapshot(st["serial"], raw)
     return {"ok": True}
@@ -246,6 +250,7 @@ def blank_touch():
     raw = touch_link.fetch()
     touch_link.ensure_provisioned(_remote_id(raw))
     STATE["config"] = TouchConfig(raw)
+    undo_clear("touch")
     STATE["serial"] = st["serial"]
     return {"ok": True}
 
@@ -375,6 +380,43 @@ def classic_remove_many(body):
     return {"ok": True, "removed": done}
 
 
+def classic_backups():
+    """גיבויי ה-650 שבמחשב, החדש קודם: כל קריאה מהשלט (config.bin) וכל כתיבה (before.bin = מה שהיה לפניה)."""
+    out = []
+    for d in (HERE / "backups").glob("Harmony_650_*"):
+        m = re.match(r"Harmony_650_(config|write)_(\d{8}-\d{6})$", d.name)
+        f = d / ("config.bin" if m and m.group(1) == "config" else "before.bin")
+        if not m or not f.is_file():
+            continue
+        out.append({"id": d.name, "kind": "read" if m.group(1) == "config" else "before-write", "time": m.group(2),
+                    "size": f.stat().st_size})
+    return sorted(out, key=lambda b: b["time"], reverse=True)[:40]
+
+
+def classic_restore(body):
+    """גיבוי → ה-650, כמו שהוא. לפני הכתיבה נשמר מה שיש עכשיו בשלט, כך שגם שחזור אפשר לבטל."""
+    b = next((x for x in classic_backups() if x["id"] == body.get("id")), None)
+    if b is None:
+        raise KeyError(tr("הגיבוי לא נמצא", "The backup was not found"))
+    if touch_link.status().get("mode") != "classic":
+        raise ValueError(tr("ה-650 לא מחובר. חבר אותו בכבל ונסה שוב.", "The 650 is not connected. Connect it by cable and try again."))
+    d = HERE / "backups" / b["id"]
+    config = (d / ("config.bin" if b["kind"] == "read" else "before.bin")).read_bytes()
+    unit = h650.identify()["identity"]
+    base = h650.read_base(len(config))
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = HERE / "backups" / f"Harmony_650_write_{stamp}"
+    out.mkdir(parents=True)
+    (out / "before.bin").write_bytes(base)
+    (out / "after.bin").write_bytes(config)
+    (out / "restored-from.txt").write_text(b["id"])
+    with open(out / "write.log", "w", encoding="utf-8") as log:
+        result = h650.write(config, base, unit, commit=True, as_is=True, log=lambda s: log.write(s + "\n"))
+    STATE.update(classic=None, classic_config=None, classic_work=None, classic_edits={}, classic_added=[])
+    undo_clear("classic")
+    return {"ok": True, "result": result, "backup": str(out)}
+
+
 def classic_save():
     """עריכות ה-650 -> השלט: זהות, בסיס טרי (חייב להתאים למה שנטען), כתיבה ואימות."""
     config = STATE["classic_config"]
@@ -382,6 +424,9 @@ def classic_save():
     if new == config:
         STATE.update(classic_work=config, classic_edits={}, classic_added=[])
         return {"ok": True, "result": tr("אין שינוי בפועל — לא נכתב דבר", "Nothing actually changed — nothing was written")}
+    if touch_link.status().get("mode") != "classic":
+        raise ValueError(tr("ה-650 לא מחובר. חבר אותו בכבל ונסה שוב — השינויים נשמרים בתוכנה בינתיים.",
+                            "The 650 is not connected. Connect it by cable and try again — the changes are kept in the program meanwhile."))
     unit = h650.identify()["identity"]
     base = h650.read_base(max(len(config), len(new)))  # מכשיר שנוסף מאריך את ההגדרות
     if base[:len(config)] != config:
@@ -395,6 +440,7 @@ def classic_save():
     with open(out / "write.log", "w", encoding="utf-8") as log:
         result = h650.write(new, base, unit, commit=True, log=lambda s: log.write(s + "\n"))
     STATE.update(classic=None, classic_config=None, classic_work=None, classic_edits={}, classic_added=[])  # השלט צריך אתחול; קוראים מחדש אחריו
+    undo_clear("classic")
     return {"ok": True, "result": result, "backup": str(out)}
 
 
@@ -438,8 +484,10 @@ def learn_api(method, path, body):
         if code and code.get("cancelled"):
             return {"ok": False, "cancelled": True}
         if not code:
-            raise ValueError(tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ לחיצה ארוכה, שנייה.",
-                                "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press for about a second."))
+            # "לא נקלט" הוא לא תקלה: הלימוד ברצף מדלג, והלימוד הבודד מסביר (תקלה אמיתית — Touch מנותק — נזרקת כשגיאה)
+            return {"ok": False, "nothing": True,
+                    "error": tr("לא נקלט קוד. כוון את השלט המקורי אל קצה ה-Touch (2-5 ס\"מ) ולחץ לחיצה ארוכה, שנייה.",
+                                "No code was picked up. Aim the original remote at the end of the Touch (2-5 cm) and press for about a second.")}
         return {"ok": True, "code": code}
     if path == "/api/learn/save" and method == "POST":
         from touch_config import check_name
@@ -451,10 +499,17 @@ def learn_api(method, path, body):
         if len({c["name"] for c in commands}) != len(commands):
             raise ValueError(tr("אותו כפתור נלמד פעמיים", "The same button was learned twice"))
         f = learned_file(name)
+        if f.is_file() and not body.get("overwrite"):
+            return {"ok": False, "exists": True}
         f.write_text(json.dumps({"name": name, "deviceType": int(body.get("deviceType") or 0), "commands": commands,
                                  "learnedAt": datetime.datetime.now().isoformat(timespec="seconds")},
                                 ensure_ascii=False, indent=1), encoding="utf-8")
         return {"ok": True, "file": f.name}
+    if path == "/api/learn/get" and method == "POST":
+        d = next((d for d in learned_devices() if d["name"] == body.get("name")), None)
+        if d is None:
+            raise KeyError(tr("המכשיר שנלמד לא נמצא", "The learned device was not found"))
+        return d
     if path == "/api/learn/delete" and method == "POST":
         f = learned_file(body.get("name") or "")
         if f.is_file():
@@ -470,6 +525,9 @@ def api(method, path, body):
         return {"version": VERSION, "thirdParty": f.read_text(encoding="utf-8") if f.is_file() else ""}
     if path.startswith("/api/touch/"):
         return touch_prep_api(method, path, body)
+    if path == "/api/undo" and method == "POST":
+        undo_last(body.get("kind") or "touch")
+        return {"ok": True}
     if path.startswith("/api/learn/"):
         return learn_api(method, path, body)
     if path == "/api/status":
@@ -494,6 +552,7 @@ def api(method, path, body):
             raise ValueError(tr("יש שינויים שלא נשמרו לשלט", "There are changes not yet saved to the remote"))
         touch_link.leave_program_mode()
         STATE["config"] = None
+        undo_clear("touch")
         return {"ok": True}
     if path == "/api/classic/load" and method == "POST":
         config = h650.read_config_from_remote()
@@ -504,6 +563,10 @@ def api(method, path, body):
         return h650.manufacturers()
     if path == "/api/catalogue/models" and method == "POST":
         return h650.models(body["slug"])
+    if path == "/api/classic/backups":
+        return classic_backups()
+    if path == "/api/classic/restore" and method == "POST":
+        return classic_restore(body)
     if path.startswith("/api/classic/") and not STATE.get("classic"):
         raise ValueError(tr("עוד לא נקראו הגדרות מה-650", "The 650's settings have not been read yet"))
     if path == "/api/classic/model":
@@ -511,6 +574,7 @@ def api(method, path, body):
     if path == "/api/classic/edit" and method == "POST":
         if body.get("discard"):
             classic_reset(STATE["classic_config"])  # גם מכשירים שנוספו נמחקים
+            undo_clear("classic")
         else:
             key = (body["list"], body["entry"])
             target = next((c for c in STATE["classic"]["commands"]
@@ -551,13 +615,14 @@ def api(method, path, body):
             return {"ok": False, "empty": True, "backups": restore_candidates(st["serial"])}
         touch_link.ensure_provisioned(_remote_id(raw))  # שלט שאופס: קבצי הרישום
         STATE["config"] = TouchConfig(raw)
+        undo_clear("touch")
         STATE["serial"] = st["serial"]
         library.snapshot(st["serial"], raw)
         return {"ok": True}
     if cfg is None:
         raise ValueError(tr("עוד לא נקראו הגדרות מהשלט", "The remote's settings have not been read yet"))
     if path == "/api/model":
-        return {**cfg.model(), "changes": cfg.changes(), "serial": STATE["serial"]}
+        return {**cfg.model(), "changes": cfg.changes(), "serial": STATE["serial"], "undo": undo_count("touch")}
     if path == "/api/library":
         present = {d["id"] for d in cfg.model()["devices"]}
         names = {d["name"] for d in cfg.model()["devices"]}
@@ -596,6 +661,7 @@ def api(method, path, body):
                                                        body.get("main"), body.get("volume"), inputs)}
         elif op == "discard":
             STATE["config"] = TouchConfig(cfg.raw)
+            undo_clear("touch")
         else:
             raise ValueError(tr(f"פעולה לא מוכרת: {op}", f"Unknown operation: {op}"))
         return {"ok": True}
@@ -604,12 +670,18 @@ def api(method, path, body):
         if not files:
             return {"ok": True, "written": []}
         st = touch_link.status()
-        if st["mode"] != "program" or st["serial"] != STATE["serial"]:
+        if st["mode"] != "program":
+            raise ValueError(tr("ה-Touch לא במצב תכנות (אולי הוא התנתק או אותחל). לחץ \"כניסה למצב תכנות\" ונסה שוב — "
+                                "השינויים נשמרים בתוכנה בינתיים.",
+                                "The Touch is not in programming mode (it may have been unplugged or restarted). Click \"Enter "
+                                "programming mode\" and try again — the changes are kept in the program meanwhile."))
+        if st["serial"] != STATE["serial"]:
             raise ValueError(tr("השלט שמחובר עכשיו הוא לא השלט שממנו נקראו ההגדרות",
                                 "The remote connected now is not the one the settings were read from"))
         where = backup_before_write(STATE["serial"], cfg)
         touch_link.push(files)
         cfg.commit()
+        undo_clear("touch")  # מה שנשמר בשלט הוא הבסיס החדש
         return {"ok": True, "written": sorted(files), "backup": str(where)}
     raise KeyError(path)
 
@@ -626,6 +698,58 @@ button{margin-top:14px;width:100%;font:inherit;font-weight:700;padding:12px;bord
 <script>document.getElementById('f').addEventListener('submit',async(e)=>{e.preventDefault();
 const r=await fetch('/api/pin',{method:'POST',headers:{'X-Lang':'he','Content-Type':'application/json'},body:JSON.stringify({pin:document.getElementById('pin').value})});
 const d=await r.json();if(r.ok)location.reload();else document.getElementById('err').textContent=d.error;});</script></body></html>"""
+
+
+# --- ביטול פעולה אחרונה ---
+# לפני כל פעולה שמשנה את ההגדרות נשמר עותק של המצב; "↶ בטל" מחזיר אותו. קריאה מהשלט, שמירה ו"בטל שינויים" מנקים.
+UNDO = []
+UNDO_LIMIT = 30
+CLASSIC_KEYS = ("classic", "classic_work", "classic_edits", "classic_added")
+
+
+def _classic_state():
+    return {k: (dict(STATE[k]) if k == "classic_edits" else list(STATE[k]) if k == "classic_added" else STATE[k])
+            for k in CLASSIC_KEYS}
+
+
+def undo_snapshot(method, path, body):
+    """העותק שצריך לשמור לפני הבקשה, או None אם היא לא משנה את ההגדרות."""
+    if method != "POST":
+        return None
+    if path == "/api/edit" and body.get("op") != "discard" and STATE.get("config"):
+        return ("touch", copy.deepcopy(STATE["config"].data))
+    if path in ("/api/classic/add-device", "/api/classic/add-activity", "/api/classic/remove", "/api/classic/remove-many") \
+            or (path == "/api/classic/edit" and not body.get("discard")):
+        if STATE.get("classic"):
+            return ("classic", _classic_state())
+    return None
+
+
+def undo_changed(snap):
+    kind, before = snap
+    if kind == "touch":
+        return STATE.get("config") is not None and STATE["config"].data != before
+    return any(STATE[k] != before[k] for k in CLASSIC_KEYS)
+
+
+def undo_count(kind):
+    return sum(1 for k, _ in UNDO if k == kind)
+
+
+def undo_last(kind):
+    for i in range(len(UNDO) - 1, -1, -1):
+        if UNDO[i][0] == kind:
+            _, before = UNDO.pop(i)
+            if kind == "touch":
+                STATE["config"].data = before
+            else:
+                STATE.update(before)
+            return True
+    raise ValueError(tr("אין פעולה לבטל", "There is nothing to undo"))
+
+
+def undo_clear(kind=None):
+    UNDO[:] = [u for u in UNDO if kind is not None and u[0] != kind]
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -685,7 +809,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         try:
             with LOCK:
-                return self._send(200, api(method, path, body))
+                snap = undo_snapshot(method, path, body)
+                result = api(method, path, body)
+                if snap is not None and undo_changed(snap):
+                    UNDO.append(snap)
+                    del UNDO[:-UNDO_LIMIT]
+                return self._send(200, result)
         except (ValueError, KeyError, IOError) as e:
             return self._send(400, {"error": str(e)})
         except Exception as e:
