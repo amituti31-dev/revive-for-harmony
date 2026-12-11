@@ -5,14 +5,15 @@ Free software for programming Logitech Harmony remotes over USB, without Logitec
 On a Mac it works with the Harmony 650. The Harmony Touch cannot be programmed from macOS: in programming
 mode the Touch connects as a USB network adapter of a kind macOS has no driver for — for the Touch, use the
 Windows or Linux version.
+Requires macOS 11 (Big Sur) or newer.
 
 Running
 -------
-1. Open RevivForHarmony-macos-*.tar.gz (double-click).
-2. The program is not signed by Apple, so macOS blocks it the first time. In Terminal, in the folder:
-       xattr -dr com.apple.quarantine .
-   (or right-click HarmonyTouch -> "Open" -> "Open").
-3. In Terminal, in the folder: ./HarmonyTouch
+1. Open RevivForHarmony-macos-*.tar.gz (double-click) — this makes a folder RevivForHarmony.
+2. In the folder, double-click "Revive for Harmony.command".
+   The first time only, macOS blocks it because the program is not signed by Apple: right-click it (or
+   control-click) -> "Open" -> "Open". (On macOS 15 and later: System Settings -> Privacy & Security ->
+   "Open Anyway".) After that, a double-click is enough.
    A Terminal window opens (that is the program — keep it open) and the browser opens http://127.0.0.1:8765
 The button at the top switches between English and Hebrew.
 
@@ -23,7 +24,7 @@ Before every save, a backup of the remote's settings goes into the backups folde
 
 From a phone or another computer at home
 ----------------------------------------
-In a terminal, in the folder: ./HarmonyTouch --lan
+Double-click "Open for phone.command" (or in a terminal, in the folder: ./HarmonyTouch --lan).
 The window shows the program's address on the home network and a 6-digit access code; open the address on the
 phone and type the code. The remote stays connected to this Mac by its cable.
 

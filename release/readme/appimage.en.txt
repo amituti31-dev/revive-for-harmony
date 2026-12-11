@@ -1,0 +1,51 @@
+Revive for Harmony — Linux (AppImage)
+====================================
+
+Free software for programming Logitech Harmony remotes over USB, without Logitech's service.
+Works with the Harmony 650 and the Harmony Touch. One file, nothing else to install (Python and Node.js are
+included). For 64-bit Linux (x86_64), almost any distribution from the last several years.
+
+Running
+-------
+1. Download RevivForHarmony-x86_64.AppImage and let it run: right-click -> Properties -> Permissions ->
+   "Allow executing file as program" (or in a terminal: chmod +x RevivForHarmony-x86_64.AppImage).
+2. Double-click it. The program opens in a window of its own; closing the window closes the program. (On a
+   computer without WebKitGTK — not installed in the next step either — it opens in the browser instead, with a
+   terminal window that is the program itself.)
+3. The first time, it offers a one-time setup: permission for the program to talk to the remotes, the network
+   for a Touch in programming mode, the component that shows the program window (WebKitGTK, if missing) and a
+   menu entry ("Revive for Harmony"). Click "Set up" and type your password, then unplug the remote and plug it
+   in again.
+   To run that setup again (for example after moving the file): in a terminal,
+   RevivForHarmony-x86_64.AppImage --install
+   To open it in the browser instead of a window: RevivForHarmony-x86_64.AppImage --browser
+The button at the top switches between English and Hebrew.
+
+Harmony 650: connect it, "Read the 650's settings", edit, "Save to the remote" (up to about 10 minutes,
+do not unplug), then take the batteries out and put them back — only then does the remote load the changes.
+
+Harmony Touch: "Enter programming mode", "Read settings from the remote", edit, "Save to the remote", and
+finally "Back to normal mode".
+The first time, a Touch needs a one-time preparation (about 3 minutes): the program offers it and walks you
+through it.
+
+The program's data
+------------------
+Backups, the devices you taught it and the SSH key are kept in ~/.local/share/RevivForHarmony (before every
+save to a remote, a backup goes into its backups folder). The key in its keys folder is how the program reaches
+a Touch in programming mode — do not share it. On a new computer, copy that folder along, or the Touch remotes
+already set up will not know the new key.
+
+From a phone or another computer at home
+----------------------------------------
+In a terminal: RevivForHarmony-x86_64.AppImage --lan
+The window shows the program's address on the home network and a 6-digit access code; open the address on the
+phone and type the code. The remote stays connected to this computer by its cable.
+
+When something does not work
+----------------------------
+In a terminal: RevivForHarmony-x86_64.AppImage --diagnose
+It prints what the computer sees of the remote, without changing anything on it.
+
+Harmony and Logitech are trademarks of Logitech. This program is not made, endorsed or supported by Logitech.
+Third-party components and their licences: "About" in the program.

@@ -15,7 +15,10 @@ STAGE="$HERE/work/macos-stage"
 
 uv python install 3.12
 uv venv --python 3.12 .venv-build
-uv pip install --python .venv-build/bin/python pyinstaller hidapi
+uv pip install --python .venv-build/bin/python pyinstaller hidapi certifi
+# ה-Python של uv ב-macOS לא מוצא את תעודות ה-HTTPS של המערכת (CERTIFICATE_VERIFY_FAILED בהורדות של node-hid ו-Node.js)
+SSL_CERT_FILE=$(.venv-build/bin/python -c "import certifi;print(certifi.where())")
+export SSL_CERT_FILE
 
 rm -rf "$STAGE" && mkdir -p "$STAGE"
 cp -R h650/bin "$STAGE/bin"

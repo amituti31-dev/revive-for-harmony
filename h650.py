@@ -18,7 +18,7 @@ import hid
 from backup_classic import ARCH, Remote
 from classic_config import GLYPHS, _utf16_mixed
 from i18n import tr
-from paths import BUNDLE, DATA
+from paths import BUNDLE, DATA, EXE_DIR
 
 BRIDGE = BUNDLE / "h650" / "bin" / "bridge650.mjs"  # טוען ../fonts/Oxanium יחסית לעצמו
 CONFIG_BASE = 0x030000
@@ -47,7 +47,7 @@ def key_name(scan):
 
 def node():
     """Node.js שמגיע עם התוכנה (runtime/ ליד ה-EXE או בתיקיית usb/), ואם אין — מה-PATH."""
-    for bundled in (DATA / "runtime" / "node.exe", DATA / "runtime" / "node"):
+    for bundled in (d / "runtime" / n for d in dict.fromkeys((DATA, EXE_DIR)) for n in ("node.exe", "node")):
         if bundled.is_file():
             return str(bundled)
     exe = shutil.which("node")

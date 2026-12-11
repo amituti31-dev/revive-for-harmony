@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Revive for Harmony
+Comment=Program Logitech Harmony remotes over USB
+Comment[he]=תכנות שלטי Logitech Harmony דרך USB
+Exec=HarmonyTouch
+Icon=revive-for-harmony
+Terminal=false
+Categories=Utility;

@@ -11,7 +11,7 @@ import sys
 import hid
 
 from backup_full import SSH_OPTS, TARGET
-from paths import SSH
+from paths import APPIMAGE, SSH
 from i18n import tr
 from vendor.harmony_hid import ELITE_PID, HarmonyHid
 
@@ -108,6 +108,11 @@ def enter_program_mode():
     h = HarmonyHid(ELITE_PID)
     if not h.open():
         if sys.platform.startswith("linux") and hid.enumerate(0x046D, ELITE_PID):
+            if APPIMAGE:
+                raise IOError(tr("השלט מחובר אבל אין הרשאה לשלוח לו פקודות. סגור את התוכנה, הרץ בטרמינל "
+                                 f"\"{APPIMAGE}\" --install, נתק את השלט וחבר שוב.",
+                                 "The remote is connected but there is no permission to send it commands. Close the program, "
+                                 f"run \"{APPIMAGE}\" --install in a terminal, then unplug the remote and plug it in again."))
             raise IOError(tr("השלט מחובר אבל אין הרשאה לשלוח לו פקודות. הרץ בתיקיית התוכנה ./install.sh, נתק את השלט וחבר שוב.",
                              "The remote is connected but there is no permission to send it commands. Run ./install.sh in the "
                              "program's folder, then unplug the remote and plug it in again."))

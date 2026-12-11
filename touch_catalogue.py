@@ -321,10 +321,17 @@ def entry_learned(data, learned, label=None):
     if not commands:
         raise ValueError(tr("לא נלמד אף כפתור במכשיר הזה", "No button was learned for this device"))
     names = {c["name"] for c in commands}
-    if {"PowerOn", "PowerOff"} <= names:
+    # שלט עם כפתור הדלקה אחד (LG, רוב הטלוויזיות): המשתמש לומד את אותו קוד גם ל"הדלקה" וגם ל"כיבוי". אם ההפעלה הייתה
+    # "הדלקה = PowerOn, כיבוי = PowerOff", כל מעבר פעילות היה מכבה מכשיר דלוק ומדליק מכשיר כבוי — לכן קוד זהה = toggle.
+    import ir_match
+    from touch_learn import durations_of_raw
+    sig = {c["name"]: ir_match.signature(durations_of_raw(c["raw"])) or c["raw"] for c in commands}
+    if {"PowerOn", "PowerOff"} <= names and sig["PowerOn"] != sig["PowerOff"]:
         power = {"type": "discrete", "on": ["PowerOn"], "off": ["PowerOff"]}
     elif "PowerToggle" in names:
         power = {"type": "toggle", "toggle": ["PowerToggle"]}
+    elif "PowerOn" in names and sig.get("PowerOn") == sig.get("PowerOff"):
+        power = {"type": "toggle", "toggle": ["PowerOn"]}
     else:
         power = {}
     cat = {"manufacturer": "Learned", "model": learned["name"], "deviceType": learned.get("deviceType", 0),

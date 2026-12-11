@@ -107,9 +107,13 @@ class Index:
         """כמה חתימות (כל לחיצה אחת) → המועמדים: codesets שכל הלחיצות נמצאו בהם, עם שמות הכפתורים שזוהו."""
         found = None
         names = {}
-        for sig in sigs:
+        # לחיצה שלא נמצאה באף codeset (נקלטה חלקית, או כפתור שלא באינדקס) לא מוחקת את כל המועמדים — מדלגים עליה
+        looked = [(sig, self.lookup(sig)) for sig in sigs]
+        for sig, got in looked:
+            if not got:
+                continue
             hits = {}
-            for cs, name in self.lookup(sig):
+            for cs, name in got:
                 hits.setdefault(cs, set()).add(name)
             if found is None:
                 found = set(hits)

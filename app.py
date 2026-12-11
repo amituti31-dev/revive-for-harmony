@@ -32,12 +32,13 @@ def pause(message):
         pass
 
 try:
+    import appwindow
     import h650
     import library
     import touch_catalogue
     import touch_prepare
     import touch_link
-    from paths import BUNDLE, DATA as HERE, SSH
+    from paths import APPIMAGE, BUNDLE, DATA as HERE, SSH
     from touch_config import TouchConfig
 except Exception:
     # ספרייה חסרה במערכת (למשל בלינוקס) — להשאיר את החלון פתוח עם השגיאה
@@ -130,6 +131,22 @@ def classic_add_device(body):
 
 # --- הכנה חד-פעמית של Touch (touch_prepare): העלאה ב-HID, אתחול, ואז בדיקה + גיבוי מלא + חזרה למצב רגיל ---
 PREP = {"stage": "idle"}  # idle | uploading | rebooting | finishing | done | error
+
+# פעולות שכותבות לשלט או מעבירות אותו בין מצבים: בזמן שהן רצות, סגירת חלון התוכנה נחסמת (appwindow)
+WRITING_PATHS = {"/api/classic/save", "/api/classic/restore", "/api/classic/load", "/api/save", "/api/restore",
+                 "/api/touch-blank", "/api/load", "/api/program-mode", "/api/normal-mode"}
+BUSY = {"count": 0}
+BUSY_LOCK = threading.Lock()
+
+
+def close_blocker():
+    """למה לא לסגור עכשיו את חלון התוכנה: "busy" (כותבת לשלט / מכינה Touch), "changes" (שינויים שלא נשמרו), או None."""
+    if BUSY["count"] or PREP.get("stage") in ("uploading", "finishing"):
+        return "busy"
+    cfg = STATE.get("config")
+    if (cfg and cfg.changes()) or (STATE.get("classic") and (STATE.get("classic_edits") or STATE.get("classic_added"))):
+        return "changes"
+    return None
 
 
 def _prep_thread(serial):
@@ -556,6 +573,10 @@ def learn_api(method, path, body):
         d = next((d for d in learned_devices() if d["name"] == body.get("name")), None)
         if d is None:
             raise KeyError(tr("המכשיר שנלמד לא נמצא", "The learned device was not found"))
+        for c in d.get("commands", []):
+            sig = ir_match.signature(touch_learn.durations_of_raw(c.get("raw") or ""))
+            c["sig"] = f"{sig:016x}" if sig is not None else None
+            c["bad"] = touch_learn.suspect_raw(c.get("raw") or "")
         return d
     if path == "/api/learn/delete" and method == "POST":
         f = learned_file(body.get("name") or "")
@@ -585,6 +606,7 @@ def api(method, path, body):
         if st.get("mode") == "normal":
             st["prepared"] = touch_prepare.is_prepared(st.get("serial"))
         st["platform"] = sys.platform
+        st["appimage"] = APPIMAGE
         return st
     if path == "/api/program-mode" and method == "POST":
         st = touch_link.status()
@@ -593,6 +615,10 @@ def api(method, path, body):
             raise ValueError(tr("צריך קודם להכין את השלט (פעם אחת)", "The remote needs its one-time preparation first"))
         touch_link.enter_program_mode()
         return {"ok": True}
+    if path == "/api/quit" and method == "POST":
+        if close_blocker() == "busy":
+            raise ValueError(tr("התוכנה כותבת עכשיו לשלט — חכה שהפעולה תסתיים", "The program is writing to the remote — wait for it to finish"))
+        return {"ok": appwindow.close_now()}
     if path == "/api/normal-mode" and method == "POST":
         STATE["restarting_until"] = time.time() + 45
         if cfg and cfg.changed_files():
@@ -818,6 +844,20 @@ def undo_clear(kind=None):
     UNDO[:] = [u for u in UNDO if kind is not None and u[0] != kind]
 
 
+LAST_SEEN = {"t": time.time()}  # הבקשה האחרונה מהדף (הממשק שואל על מצב השלט כל 3 שניות)
+IDLE_EXIT = 300
+
+
+def exit_when_page_closed(srv):
+    """בדפדפן, כשאין טרמינל (נפתחה בלחיצה כפולה, החלון לא עלה): אין דרך לראות את התוכנה או לסגור אותה, ולכן היא
+    נסגרת לבד כמה דקות אחרי שהדף נסגר. 5 דקות: דפדפנים מאטים טיימרים של לשונית ברקע עד פעם בדקה."""
+    while True:
+        time.sleep(30)
+        if time.time() - LAST_SEEN["t"] > IDLE_EXIT and close_blocker() != "busy":
+            srv.shutdown()
+            return
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def handle(self):
         try:
@@ -847,6 +887,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return None
 
     def _handle(self, method):
+        LAST_SEEN["t"] = time.time()
         set_lang(self.headers.get("X-Lang"))
         path = self.path.split("?")[0]
         # שם המארח: רק הכתובות של התוכנה עצמה — מונע מאתר זר להתחפש לכתובת מקומית (DNS rebinding)
@@ -873,6 +914,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/learn/cancel" and method == "POST":
             LEARN_CANCEL.set()  # בלי LOCK: ההאזנה שצריך לעצור מחזיקה אותו
             return self._send(200, {"ok": True})
+        writing = method == "POST" and path in WRITING_PATHS
+        if writing:
+            with BUSY_LOCK:
+                BUSY["count"] += 1
         try:
             with LOCK:
                 snap = undo_snapshot(method, path, body)
@@ -886,6 +931,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             traceback.print_exc()
             return self._send(500, {"error": tr(f"שגיאה פנימית: {e}", f"Internal error: {e}")})
+        finally:
+            if writing:
+                with BUSY_LOCK:
+                    BUSY["count"] -= 1
 
     def _pin(self):
         now = time.time()
@@ -931,6 +980,21 @@ def protect_key(key):
             print(tr(f"אזהרה: אי אפשר לשנות הרשאות למפתח ({e}). שלטי Touch לא יעבדו מכאן — העתק את התיקייה לתיקיית הבית.",
                      f"Warning: cannot change the key's permissions ({e}). Touch remotes will not work from here — "
                      "copy the folder into your home folder."))
+
+
+def adopt_older_data():
+    """AppImage, הפעלה ראשונה: מעתיק (לא מעביר) את הנתונים של התקנה קודמת — המפתח שהשלטים סומכים עליו, הגיבויים,
+    הספרייה, מה שנלמד וסימוני ההכנה — ל-DATA, לפני ש-ensure_key יוצר מפתח חדש."""
+    import shutil
+    from paths import older_data
+    src = older_data()
+    if not src:
+        return
+    for name in ("keys", "backups", "library", "learned", "prepared", "catalogue"):
+        if (src / name).is_dir():
+            shutil.copytree(src / name, HERE / name, dirs_exist_ok=True)
+    print(tr(f"נמצאה התקנה קודמת ב-{src}: המפתח, הגיבויים והמכשירים שלה הועתקו ל-{HERE}",
+             f"Found an earlier install at {src}: its key, backups and devices were copied to {HERE}"))
 
 
 def ensure_key(key):
@@ -1036,10 +1100,15 @@ def main():
     if "--version" in sys.argv:
         print(f"Revive for Harmony {VERSION}")
         return
+    if "--check-window" in sys.argv:  # אפשר לפתוח את התוכנה בחלון משלה? (appwindow), בלי לפתוח כלום
+        webview, why = appwindow.load()
+        print("window: ok" if webview else f"window: no ({why})")
+        sys.exit(0 if webview else 1)
     if "--diagnose" in sys.argv:
         diagnose()
         pause(tr("\nסוף הבדיקה. העתק את מה שכתוב למעלה, ולחץ Enter.", "\nEnd of the check. Copy what is written above, and press Enter."))
         return
+    adopt_older_data()
     key = HERE / "keys" / "harmony_owner"
     if ensure_key(key):
         protect_key(key)
@@ -1057,6 +1126,10 @@ def main():
                      f"Close it (its window, or pkill -f HarmonyTouch) and open this one again."))
             pause(tr("לחץ Enter לסגירה.", "Press Enter to close."))
             return
+        webview, _ = appwindow.load() if "--browser" not in sys.argv else (None, None)
+        if webview:  # עוד חלון לאותה תוכנה שכבר רצה (בלי שרת משלו)
+            appwindow.run(webview, url, lambda: None)
+            return
         print(tr(f"התוכנה כבר פתוחה. פותח אותה בדפדפן: {url}", f"The program is already open. Opening it in the browser: {url}"))
         webbrowser.open(url)
         return
@@ -1072,8 +1145,19 @@ def main():
         for ip in ips:
             print(f"    http://{ip}:{PORT}/")
         print(tr(f"    קוד גישה: {LAN['pin']}", f"    Access code: {LAN['pin']}"))
+    # חלון משלה (appwindow) — חוץ מ---lan (הכתובת וקוד הגישה מוצגים בטרמינל), --no-browser ו---browser
+    if not lan and "--no-browser" not in sys.argv and "--browser" not in sys.argv:
+        webview, why = appwindow.load()
+        if webview:
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            appwindow.run(webview, url, close_blocker)
+            srv.shutdown()
+            return
+        appwindow.explain_fallback(why)
     if "--no-browser" not in sys.argv:
         webbrowser.open(url)
+        if not lan and not (sys.stdin and sys.stdin.isatty()):
+            threading.Thread(target=exit_when_page_closed, args=(srv,), daemon=True).start()
     srv.serve_forever()
 
 

@@ -1,6 +1,6 @@
 """לימוד קודי IR ב-Harmony Touch, דרך ה-"קובץ" /ir/ir_cap שהשלט חושף ב-HID (במצב רגיל).
 
-איך זה עובד (נמדד על Touch 001261, 2026-11-23, מול שלט של LG): פותחים את /ir/ir_cap לקריאה ומבקשים ממנו קריאות
+איך זה עובד (נמדד על Harmony Touch, 2026-11-23, מול שלט של LG): פותחים את /ir/ir_cap לקריאה ומבקשים ממנו קריאות
 (פקודה 0x04). כל בקשה מחזירה דיווחי לימוד: הבית הראשון 0x90, השני שני מונים (רצף בניבל העליון, אבודים בתחתון),
 אחריהם מילים של 16 ביט (big endian), ובבית האחרון — כמה בתים בדיווח (harmony-explorations,
 reference/usb-protocol/commands.md, "Learning infrared"). דיווח עם רצף 0 פותח קליטה: שלוש מילים של כיול — זמן ההדלקה
@@ -79,7 +79,20 @@ def train_of(session):
     marks = sum(1 for m, _ in train if m)
     if marks < 8:  # פחות מזה זה רעש או חלק של לחיצה, לא קוד
         return None
+    if any(us < 100 for _, us in train):  # הבהוב/הפסקה קצרים מ-100µs הם רעש (נמדד אצל המשתמש: "חץ למעלה" עם זבל בהתחלה)
+        return None
+    if headless_nec(first_frame(train)):
+        return None
     return 1e6 / period, train
+
+
+def headless_nec(frame):
+    """גוף של קוד NEC בלי הפתיח של 9ms (הקליטה התחילה באמצע הלחיצה; נמדד אצל המשתמש ב"השתקה" וב-"3"). קוד כזה נראה תקין
+    אבל המכשיר לא יגיב לו. רק בצורה המדויקת של NEC (הבהוב ~560, הפסקה ~560 או ~1690), כדי לא לפסול פרוטוקולים בלי פתיח."""
+    body = frame[:-1] if frame and not frame[-1][0] else frame
+    if len(body) < 15 or not body[0][0]:
+        return False
+    return all((450 < us < 700) if m else (450 < us < 700 or 1500 < us < 1900) for m, us in body)
 
 
 def first_frame(train):
@@ -136,7 +149,9 @@ def decode(reports):
     for f in found:
         groups.setdefault(key(f), []).append(f)
     best = max(groups.values(), key=lambda g: (len(g), g[0]["count"]))
-    return dict(best[0], agree=len(best), seen=len(found))
+    import ir_match
+    sig = ir_match.signature(durations_of_raw(best[0]["raw"]))
+    return dict(best[0], agree=len(best), seen=len(found), sig=f"{sig:016x}" if sig is not None else None)
 
 
 def capture(timeout=15.0, open_device=None, cancel=None):
@@ -189,3 +204,10 @@ def durations_of_raw(raw):
     """הצורה של ה-Touch (F<תדר>P..S..) → משכים במיקרו-שניות, מתחיל בהבהוב (ל-ir_match)."""
     import re
     return [int(v, 16) for v in re.findall(r"[PS]([0-9A-F]+)", raw)]
+
+
+def suspect_raw(raw):
+    """קוד שנשמר בגרסה קודמת ולא היה עובר את הבדיקות של היום (רעש, NEC בלי פתיח) — כדי להציע ללמוד אותו שוב."""
+    d = durations_of_raw(raw)
+    train = [(i % 2 == 0, us) for i, us in enumerate(d)]
+    return any(us < 100 for us in d) or headless_nec(first_frame(train))

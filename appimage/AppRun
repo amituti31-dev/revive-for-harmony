@@ -1,0 +1,138 @@
+#!/bin/sh
+# AppRun of the Revive for Harmony AppImage (built by build-appimage.sh).
+#  - The program opens in a window of its own (appwindow.py: the system's GTK + WebKitGTK). Closing the window
+#    closes the program, so no terminal is needed. Where WebKitGTK is missing (and was not installed), it opens
+#    in the browser instead, and then it runs in a terminal (Ctrl+C / closing the terminal stops it).
+#  - The first time, it offers the one-time setup an AppImage cannot do by itself (needs root): the udev rule
+#    that lets the user open the remotes (the kernel gives Harmony remotes no hidraw node; libusb needs
+#    permission), the network for a Touch in programming mode (192.168.2.2 on harmony0), WebKitGTK when it is
+#    missing, and a menu entry. In a terminal it asks there (sudo); from a double-click, in a dialog (zenity)
+#    with the system's graphical password prompt (pkexec). "--install" runs the setup again.
+#  - The program keeps its data (SSH key, backups, library) in ~/.local/share/RevivForHarmony (paths.py),
+#    because the AppImage itself is read-only.
+HERE=$(dirname "$(readlink -f "$0")")
+SHARE="$HERE/usr/share/revive-for-harmony"
+SELF="${APPIMAGE:-$0}"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/RevivForHarmony"
+case "${LANGUAGE:-}:${LC_ALL:-}:${LC_MESSAGES:-}:${LANG:-}" in he*|*:he*) HE=1 ;; *) HE= ;; esac
+t() { if [ -n "$HE" ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
+say() { t "$1" "$2"; echo; }
+if [ -t 0 ]; then TTY=1; else TTY=; fi
+
+have_webkit() {
+    for d in /usr/lib/x86_64-linux-gnu /usr/lib64 /usr/lib; do
+        { [ -f "$d/girepository-1.0/WebKit2-4.1.typelib" ] || [ -f "$d/girepository-1.0/WebKit2-4.0.typelib" ]; } &&
+            [ -f "$d/girepository-1.0/Gtk-3.0.typelib" ] && return 0
+    done
+    return 1
+}
+
+# What runs as root, from a copy in /tmp: root cannot read another user's FUSE mount (the AppImage).
+ROOT_SCRIPT='set -e
+cp "$1/99-harmony.rules" /etc/udev/rules.d/99-harmony.rules
+if command -v nmcli >/dev/null 2>&1 && nmcli -t -f RUNNING general 2>/dev/null | grep -q running; then
+    # NetworkManager would try DHCP on the Touch adapter, fail after ~45 s and drop any address: a profile instead
+    rm -f /etc/udev/rules.d/99-harmony-net.rules
+    nmcli connection delete "Harmony Touch" >/dev/null 2>&1 || true
+    nmcli connection add type ethernet con-name "Harmony Touch" ifname harmony0 \
+        ipv4.method manual ipv4.addresses 192.168.2.2/24 ipv4.never-default yes \
+        ipv6.method disabled connection.autoconnect yes connection.autoconnect-priority 100 >/dev/null
+else
+    cp "$1/99-harmony-net.rules" /etc/udev/rules.d/99-harmony-net.rules
+fi
+udevadm control --reload-rules
+udevadm trigger
+if [ "$2" = 1 ]; then  # WebKitGTK for the program window (the libraries and their GObject-Introspection data)
+    if command -v apt-get >/dev/null 2>&1; then
+        apt-get install -y gir1.2-webkit2-4.1 || apt-get install -y gir1.2-webkit2-4.0 || true
+    elif command -v dnf >/dev/null 2>&1; then dnf install -y webkit2gtk4.1 gtk3 || true
+    elif command -v pacman >/dev/null 2>&1; then pacman -S --needed --noconfirm webkit2gtk-4.1 gtk3 || true
+    elif command -v zypper >/dev/null 2>&1; then zypper --non-interactive install typelib-1_0-WebKit2-4_1 typelib-1_0-Gtk-3_0 || true
+    fi
+fi'
+
+setup() {  # setup <sudo|pkexec>
+    tmp=$(mktemp -d) || return 1
+    cp "$SHARE/99-harmony.rules" "$SHARE/99-harmony-net.rules" "$tmp/" && chmod 755 "$tmp" && chmod 644 "$tmp"/*
+    printf '%s\n' "$ROOT_SCRIPT" >"$tmp/setup.sh"
+    if have_webkit; then webkit=0; else webkit=1; fi
+    "$1" /bin/sh "$tmp/setup.sh" "$tmp" "$webkit"
+    status=$?
+    rm -rf "$tmp"
+    [ $status = 0 ] || return 1
+    icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+    apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    mkdir -p "$icons" "$apps"
+    cp "$HERE/revive-for-harmony.svg" "$icons/revive-for-harmony.svg"
+    cat >"$apps/revive-for-harmony.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Revive for Harmony
+Comment=Program Logitech Harmony remotes over USB
+Comment[he]=תכנות שלטי Logitech Harmony דרך USB
+Exec="$SELF"
+Icon=revive-for-harmony
+Terminal=false
+Categories=Utility;
+EOF
+}
+
+DONE_HE="ההתקנה הושלמה. נתק את השלט וחבר אותו שוב. התוכנה נמצאת עכשיו גם בתפריט: Revive for Harmony. (אם תזיז את קובץ ה-AppImage, הרץ אותו פעם אחת עם --install.)"
+DONE_EN="Setup done. Unplug the remote and plug it in again. The program is now also in the menu: Revive for Harmony. (If you move the AppImage file, run it once with --install.)"
+ASK_HE="כדי שהתוכנה תוכל לדבר עם השלטים, צריך התקנה חד-פעמית: הרשאה לשלטים ב-USB, רשת ל-Touch במצב תכנות, הרכיב שמציג את חלון התוכנה (אם חסר), וקיצור בתפריט. המחשב יבקש את הסיסמה שלך."
+ASK_EN="For the program to talk to the remotes, a one-time setup is needed: permission for the remotes on USB, the network for a Touch in programming mode, the component that shows the program window (if missing), and a menu entry. The computer will ask for your password."
+
+if [ "$1" = "--install" ]; then
+    if [ -n "$TTY" ]; then
+        say "$ASK_HE" "$ASK_EN"
+        setup sudo && say "$DONE_HE" "$DONE_EN"
+    else
+        setup pkexec && command -v zenity >/dev/null && zenity --info --no-wrap --title "Revive for Harmony" --text "$(t "$DONE_HE" "$DONE_EN")"
+    fi
+    exit $?
+fi
+
+case "$1" in --version | --diagnose | --check-window | --lan | --browser | --no-browser) PLAIN=1 ;; *) PLAIN= ;; esac
+NEEDED=
+[ -f /etc/udev/rules.d/99-harmony.rules ] || NEEDED=1
+have_webkit || NEEDED=1
+if [ -n "$NEEDED" ] && [ -z "$PLAIN" ] && [ ! -f "$DATA/.setup-declined" ]; then
+    if [ -n "$TTY" ]; then
+        say "$ASK_HE" "$ASK_EN"
+        if [ -n "$HE" ]; then printf 'להתקין עכשיו? [כ/ל] '; else printf 'Set it up now? [Y/n] '; fi
+        read -r answer
+        case "$answer" in
+            n* | N* | ל*) mkdir -p "$DATA" && : >"$DATA/.setup-declined"
+                say "דילגתי. אפשר להתקין אחר כך: \"$SELF\" --install" "Skipped. To set it up later: \"$SELF\" --install" ;;
+            *) if setup sudo; then say "$DONE_HE" "$DONE_EN"; else say "ההתקנה לא הושלמה." "The setup did not finish."; fi ;;
+        esac
+    elif command -v zenity >/dev/null 2>&1 && command -v pkexec >/dev/null 2>&1; then
+        if zenity --question --width 460 --title "Revive for Harmony" --text "$(t "$ASK_HE" "$ASK_EN")" \
+            --ok-label "$(t "התקן" "Set up")" --cancel-label "$(t "לא עכשיו" "Not now")"; then
+            if setup pkexec; then
+                zenity --info --width 460 --title "Revive for Harmony" --text "$(t "$DONE_HE" "$DONE_EN")"
+            else
+                zenity --error --width 460 --title "Revive for Harmony" --text "$(t "ההתקנה לא הושלמה." "The setup did not finish.")"
+            fi
+        else
+            mkdir -p "$DATA" && : >"$DATA/.setup-declined"
+        fi
+    fi
+fi
+
+# No window possible and no terminal (double-click): run in a terminal, so the program can be seen and closed.
+# REVIVE_TERMINAL stops it looping if no terminal gives a tty.
+if [ -z "$TTY" ] && ! have_webkit && [ -z "$REVIVE_TERMINAL" ]; then
+    export REVIVE_TERMINAL=1
+    for term in x-terminal-emulator gnome-terminal konsole xfce4-terminal mate-terminal tilix alacritty kitty xterm; do
+        command -v "$term" >/dev/null 2>&1 || continue
+        case $term in
+            gnome-terminal) exec gnome-terminal -- "$SELF" "$@" ;;
+            xfce4-terminal | mate-terminal) exec "$term" -x "$SELF" "$@" ;;
+            kitty) exec kitty "$SELF" "$@" ;;
+            *) exec "$term" -e "$SELF" "$@" ;;
+        esac
+    done
+fi
+
+exec "$HERE/usr/bin/HarmonyTouch" "$@"

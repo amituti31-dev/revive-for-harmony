@@ -1,5 +1,5 @@
 """Crossword solver for the 650's per-blob glyph table (monoalphabetic, 0x00-terminated strings)."""
-import collections, glob, json, sys
+import collections, glob, json, os, sys
 sys.stdout.reconfigure(encoding="utf-8")
 blob = open(sys.argv[1], "rb").read()
 
@@ -17,7 +17,7 @@ strs = list(dict.fromkeys(strs))
 
 # 2. vocabulary: every name in the Touch configs + common Harmony UI words
 vocab = set()
-for f in glob.glob(r"C:\Code\Harmony\usb\backups\Harmony_Touch_*_full_*\files\data\resources\*.json"):
+for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "backups", "Harmony_Touch_*_full_*", "files", "data", "resources", "*.json")):
     def walk(o):
         if isinstance(o, dict):
             for k, v in o.items():

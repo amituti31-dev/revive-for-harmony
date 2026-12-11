@@ -115,6 +115,11 @@ function showStatus(st) {
   $('classic-note').hidden = st.mode !== 'classic';
   $('stuck-note').hidden = st.mode !== 'stuck';
   $('noip-note').hidden = st.mode !== 'noip';
+  if (st.mode === 'noip' && st.appimage) {  // ב-AppImage אין תיקיית תוכנה עם touch-network.sh / install.sh
+    $('noip-note').innerHTML = L(
+      `<b>ה-Touch במצב תכנות, אבל לחיבור הרשת שלו אין כתובת.</b> סגור את התוכנה, הרץ בטרמינל <code>"${esc(st.appimage)}" --install</code> (פעם אחת — מאז זה יקרה לבד), והעבר את השלט שוב למצב תכנות.`,
+      `<b>The Touch is in programming mode, but its network connection has no address.</b> Close the program, run <code>"${esc(st.appimage)}" --install</code> in a terminal (once — from then on it happens by itself), and switch the remote to programming mode again.`);
+  }
   const text = {
     none: L('שלט לא מחובר', 'No remote connected'),
     stuck: L('שלט מחובר — Windows לא הפעיל אותו', 'Remote connected — Windows did not start it'),
@@ -1210,7 +1215,20 @@ let learnSeq = null;
 let learnDirty = false;   // נלמדו כפתורים שעוד לא נשמרו
 let learnEditing = null;  // שם מכשיר שנלמד קודם ונפתח להמשך
 
-function learnedText(c) {
+// כפתור שקיבל בדיוק את הקוד של כפתור אחר — כמעט תמיד לחיצה על הכפתור הלא נכון בשלט המקורי (נמדד אצל המשתמש: "ערוץ למעלה"
+// = "ווליום למעלה"). שלושת כפתורי ההדלקה מותר שיהיו זהים (שלט עם כפתור הדלקה אחד).
+const POWER_NAMES = new Set(['PowerToggle', 'PowerOn', 'PowerOff']);
+function learnTwin(name) {
+  const c = learnCodes[name];
+  if (!c || !c.sig) return null;
+  return Object.keys(learnCodes).find((o) => o !== name && learnCodes[o].sig === c.sig
+    && !(POWER_NAMES.has(o) && POWER_NAMES.has(name))) || null;
+}
+
+function learnedText(c, name) {
+  if (c.bad) return L('⚠ נקלט רק חלק מהקוד — לחץ "שוב"', '⚠ Only part of the code was picked up — press "Again"');
+  const twin = name && learnTwin(name);
+  if (twin) return L(`⚠ אותו קוד כמו "${cmdLabel(twin)}" — לחצת על הכפתור הנכון?`, `⚠ Same code as "${cmdLabel(twin)}" — right button?`);
   const what = c.nec ? `NEC ${c.nec.address}·${c.nec.command}` : L(`${c.count} הבהובים`, `${c.count} flashes`);
   const sure = c.agree >= 2 ? L(` · ${c.agree} לחיצות זהות`, ` · ${c.agree} matching presses`) : '';
   return `✓ ${what}${sure}`;
@@ -1220,7 +1238,7 @@ function renderLearn() {
   const row = (name) => {
     const c = learnCodes[name];
     return `<div class="learn-row${c ? ' done' : ''}"><span class="name">${esc(cmdLabel(name))}</span>
-      <span class="got">${c ? esc(learnedText(c)) : ''}</span>
+      <span class="got${c && (c.bad || learnTwin(name)) ? ' warn' : ''}">${c ? esc(learnedText(c, name)) : ''}</span>
       <button class="btn ghost" data-learn="${esc(name)}"${learnSeq ? ' disabled' : ''}>${c ? L('שוב', 'Again') : L('למד', 'Learn')}</button></div>`;
   };
   const groups = LEARN_GROUPS();
@@ -1241,6 +1259,9 @@ function learnOne(name) {
     learnCodes[name] = r.code;
     learnDirty = true;
     renderLearn();
+    const twin = learnTwin(name);
+    if (twin) toast(L(`"${cmdLabel(name)}" קיבל בדיוק את הקוד של "${cmdLabel(twin)}". אם לחצת בטעות על כפתור אחר — לחץ "שוב".`,
+      `"${cmdLabel(name)}" got exactly the code of "${cmdLabel(twin)}". If you pressed another button by mistake, press "Again".`), true);
   });
 }
 
@@ -1255,7 +1276,7 @@ async function renderLearnExisting() {
   $('learn-existing').querySelectorAll('[data-learn-open]').forEach((b) => b.addEventListener('click', () => run(L('טוען…', 'Loading…'), async () => {
     if (learnDirty && !confirm(L('הכפתורים שלמדת עכשיו עוד לא נשמרו. לפתוח מכשיר אחר ולוותר עליהם?', 'The buttons you just learned are not saved. Open another device and drop them?'))) return;
     const d = await call('/api/learn/get', { name: b.dataset.learnOpen });
-    learnCodes = Object.fromEntries(d.commands.map((c) => [c.name, { raw: c.raw, nec: c.nec || null, count: (c.raw.match(/P/g) || []).length, agree: 0 }]));
+    learnCodes = Object.fromEntries(d.commands.map((c) => [c.name, { raw: c.raw, nec: c.nec || null, sig: c.sig || null, bad: !!c.bad, count: (c.raw.match(/P/g) || []).length, agree: 0 }]));
     const known = new Set(LEARN_GROUPS().flatMap(([, n]) => n));
     learnExtra = d.commands.map((c) => c.name).filter((n) => !known.has(n));
     learnEditing = d.name;
@@ -1425,6 +1446,19 @@ const restore650 = () => run(L('טוען גיבויים…', 'Loading backups…
 $('r650-close').addEventListener('click', () => $('r650-dialog').close());
 
 // סגירת הלשונית עם שינויים שלא נשמרו: הדפדפן שואל (התוכנה עצמה שומרת אותם עד שהיא נסגרת, אבל לא אחרי)
+// חלון התוכנה (appwindow.py) לא נסגר כשהתוכנה כותבת לשלט או כשיש שינויים — ושואל כאן, בשפה של הממשק
+window.closeAsked = async (reason) => {
+  if (reason === 'busy') {
+    alert(L('התוכנה כותבת עכשיו לשלט. אל תסגור אותה עד שהפעולה תסתיים — סגירה באמצע עלולה להשאיר את השלט בלי הגדרות תקינות.',
+      'The program is writing to the remote right now. Do not close it until that finishes — closing in the middle can leave the remote without working settings.'));
+    return;
+  }
+  if (confirm(L('יש שינויים שעוד לא נשמרו לשלט. לסגור בכל זאת? השינויים יאבדו.',
+    'There are changes not yet saved to the remote. Close anyway? The changes will be lost.'))) {
+    try { await call('/api/quit', {}); } catch (e) { toast(e.message, true); }
+  }
+};
+
 window.addEventListener('beforeunload', (e) => {
   const pending = (classic && classic.changes) || (model && model.changes && model.changes.length);
   if (pending) { e.preventDefault(); e.returnValue = ''; }

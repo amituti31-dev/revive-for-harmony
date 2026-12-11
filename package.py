@@ -20,14 +20,17 @@ import zipfile
 
 HERE = pathlib.Path(__file__).parent
 NODE_VERSION = "24.13.1"
+# macOS: Node 24 needs macOS 13.5+; Node 22 runs on macOS 11+ (Big Sur, Monterey — e.g. a 2011 Mac on OpenCore Legacy
+# Patcher). Checked 2026-11-26: every 650 bundle gives the same bytes under 22.23.5 and 24.13.1 (time stamp aside).
+NODE_VERSION_MAC = "22.23.5"
 CACHE = HERE / "work" / "node-dist"
 NEVER = {"keys", "library", "backups", "catalogue"}
 
 
-def node_archive(name):
+def node_archive(name, version=NODE_VERSION):
     CACHE.mkdir(parents=True, exist_ok=True)
-    base = f"https://nodejs.org/dist/v{NODE_VERSION}/"
-    sums = CACHE / f"SHASUMS256-{NODE_VERSION}.txt"
+    base = f"https://nodejs.org/dist/v{version}/"
+    sums = CACHE / f"SHASUMS256-{version}.txt"
     if not sums.exists():
         sums.write_bytes(urllib.request.urlopen(base + "SHASUMS256.txt", timeout=60).read())
     want = next(line.split()[0] for line in sums.read_text().splitlines() if line.endswith(" " + name))
@@ -47,8 +50,8 @@ def node_files(target):
         top = f"node-v{NODE_VERSION}-win-x64/"
         return z.read(top + "node.exe"), z.read(top + "LICENSE")
     arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x64"
-    t = tarfile.open(node_archive(f"node-v{NODE_VERSION}-darwin-{arch}.tar.gz"))
-    top = f"node-v{NODE_VERSION}-darwin-{arch}/"
+    t = tarfile.open(node_archive(f"node-v{NODE_VERSION_MAC}-darwin-{arch}.tar.gz", NODE_VERSION_MAC))
+    top = f"node-v{NODE_VERSION_MAC}-darwin-{arch}/"
     return t.extractfile(top + "bin/node").read(), t.extractfile(top + "LICENSE").read()
 
 
@@ -95,6 +98,19 @@ def main():
         lan = b'@echo off\r\nrem Opens the program to the home network: a phone opens the address shown and types the code.\r\n"%~dp0HarmonyTouch.exe" --lan\r\n'
         for n in ("פתיחה לטלפון.cmd", "Open for phone.cmd"):
             files[n] = (lan, 0o644)
+
+    if target == "macos":
+        # לחיצה כפולה במקום פקודות: נכנס לתיקייה, מסיר את סימון ההורדה (quarantine) מכל מה שבה — אחרת macOS חוסם את
+        # HarmonyTouch ואת runtime/node — ומפעיל. חלון הטרמינל שנפתח הוא התוכנה; סגירתו עוצרת אותה. את הקובץ עצמו
+        # macOS חוסם בפעם הראשונה (לא חתום): לחיצה ימנית ← Open ← Open, ומאז לחיצה כפולה.
+        def launcher(args=""):
+            return ("#!/bin/sh\n"
+                    "cd \"$(dirname \"$0\")\" || exit 1\n"
+                    "xattr -dr com.apple.quarantine . 2>/dev/null\n"
+                    f"exec ./HarmonyTouch{args}\n").encode()
+        files["Revive for Harmony.command"] = (launcher(), 0o755)
+        for n in ("פתיחה לטלפון.command", "Open for phone.command"):
+            files[n] = (launcher(" --lan"), 0o755)
 
     for name in files:
         if NEVER & set(pathlib.PurePosixPath(name).parts):
